@@ -1,0 +1,6 @@
+# TODO(Phase 4): fill in the remaining manifest fields per the Hermes plugin spec.
+id: project-ledger
+name: Project Ledger
+version: 0.1.0
+description: Turn Hermes conversations into project pages with living summaries.
+requires_hermes: ">=0.22.0"

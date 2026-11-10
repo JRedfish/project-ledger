@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.DS_Store
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+
+# Runtime data should live outside this repo. Ignore it just in case.
+HermesProjects/
