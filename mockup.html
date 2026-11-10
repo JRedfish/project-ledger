@@ -213,7 +213,13 @@
     outline-offset:-1px;
     background:color-mix(in srgb, var(--accent) 10%, transparent);
   }
-  .oneoff-note{ padding:6px 10px 2px; font-size:9.5px; color:var(--muted); opacity:.65; }
+  .oneoff-head{ border-top:1px dashed var(--line); margin-top:8px; padding-top:8px; cursor:pointer; }
+  .oneoff-head .chev{ display:inline-block; width:12px; flex:none; }
+  .oneoff-head .hint-inline{ margin-left:auto; font-size:9px; color:var(--muted); text-transform:none; letter-spacing:0; opacity:.7; }
+  .sess.oneoff-row{ opacity:.72; }
+  .move-line{ margin:10px 0 3px; font-size:13px; font-weight:600; }
+  .move-arrow{ font-size:11.5px; color:var(--muted); }
+  .move-arrow b{ color:var(--txt); font-weight:600; }
   .pop-list{ margin:3px 0 0; padding-left:14px; font-size:11.5px; line-height:1.55; }
   .pop-list li{ margin:2px 0; }
 
@@ -287,6 +293,11 @@
     background: color-mix(in srgb, var(--card, #1a1a1e) 96%, transparent);
     color:var(--txt); font-size:11.5px; box-shadow:0 10px 30px rgba(0,0,0,.3);
     opacity:0; transition:opacity .15s; pointer-events:none;
+    display:flex; align-items:center; gap:10px;
+  }
+  .toast .act{
+    pointer-events:auto; border:0; background:transparent;
+    color:var(--accent); font-size:11px; cursor:pointer; padding:0;
   }
 
   /* 原型控制条 */
@@ -516,6 +527,10 @@ const DATA = {
     'loose-2': [
       { role: 'user', text: '一个临时问题：YAML 和 JSON 有什么区别？' },
       { role: 'assistant', text: 'JSON 更严格，适合程序读写；YAML 更好读，适合配置文件。两个都能表达同样的结构。' }
+    ],
+    'oneoff-1': [
+      { role: 'user', text: 'YAML 和 JSON 到底有什么区别？' },
+      { role: 'assistant', text: 'JSON 更严格，适合程序读写；YAML 更好读，适合配置文件。两个都能表达同样的结构。' }
     ]
   },
 
@@ -552,7 +567,9 @@ const DATA = {
     }
   },
 
-  oneoff: []
+  oneoff: [
+    { id: 'oneoff-1', title: 'YAML 和 JSON 的区别', date: '11-08' }
+  ]
 };
 
 const DEFAULT_CHAT = [
@@ -618,7 +635,27 @@ function looseGroup() {
         <span class="sname">${s.title}</span>
         <span class="stime">${s.date}</span>
       </div>`).join('')}
-    ${DATA.oneoff.length ? `<div class="oneoff-note">一次性问答 ${DATA.oneoff.length} 条 · 已隐藏</div>` : ''}
+    ${oneoffGroup()}
+  `;
+}
+
+function oneoffGroup() {
+  if (!DATA.oneoff.length) return '';
+  const open = state.expanded.has('__oneoff');
+  return `
+    <div class="loose-head oneoff-head" data-oneoff-head data-toggle="__oneoff">
+      <span class="chev">${open ? '▾' : '▸'}</span>
+      <span>一次性问答</span>
+      <span class="pcount">${DATA.oneoff.length}</span>
+      <span class="hint-inline">默认收起</span>
+    </div>
+    ${open ? DATA.oneoff.map(s => `
+      <div class="sess loose oneoff-row ${state.session === s.id && state.view === 'chat' ? 'active' : ''}"
+           data-open-session="${s.id}" data-session-row draggable="true"
+           title="右键：改归属 / 重命名；也可以拖到项目上">
+        <span class="sname">${s.title}</span>
+        <span class="stime">${s.date}</span>
+      </div>`).join('') : ''}
   `;
 }
 
@@ -638,12 +675,15 @@ function nativeGroups() {
 function chatHTML(found) {
   const { session, project } = found;
   const messages = DATA.chats[session.id] || DEFAULT_CHAT;
+  const isOneoff = DATA.oneoff.some(x => x.id === session.id);
   const crumb = project
     ? `<span class="link" data-open-project="${project.id}">${project.name}</span> / ${session.title}`
-    : `待归类 / ${session.title}`;
+    : `${isOneoff ? '一次性问答' : '待归类'} / ${session.title}`;
   const pill = project
     ? `<span class="pill ok">已归位 · 0.92</span>`
-    : `<span class="pill warn">待归类</span>`;
+    : isOneoff
+      ? `<span class="pill">一次性问答</span>`
+      : `<span class="pill warn">待归类</span>`;
   const chip = project
     ? `<button class="summary-chip" data-open-project="${project.id}">本会话摘要已更新 · 3 条结论 · 查看项目页 →</button>`
     : `<button class="summary-chip" data-action="pending">聊到第 3 轮后自动判断归属 · 了解规则 →</button>`;
@@ -773,19 +813,35 @@ function openSession(id) {
   render();
 }
 
-function toast(msg) {
+function toast(msg, actionLabel, actionFn) {
   if (toastEl) toastEl.remove();
   clearTimeout(toastTimer);
   toastEl = document.createElement('div');
   toastEl.className = 'toast';
-  toastEl.textContent = msg;
+
+  const text = document.createElement('span');
+  text.textContent = msg;
+  toastEl.appendChild(text);
+
+  if (actionLabel && actionFn) {
+    const btn = document.createElement('button');
+    btn.className = 'act';
+    btn.textContent = actionLabel;
+    btn.addEventListener('click', () => {
+      clearTimeout(toastTimer);
+      if (toastEl) { toastEl.remove(); toastEl = null; }
+      actionFn();
+    });
+    toastEl.appendChild(btn);
+  }
+
   document.body.appendChild(toastEl);
   requestAnimationFrame(() => { toastEl.style.opacity = '1'; });
   toastTimer = setTimeout(() => {
     if (!toastEl) return;
     toastEl.style.opacity = '0';
     setTimeout(() => { if (toastEl) { toastEl.remove(); toastEl = null; } }, 200);
-  }, 1800);
+  }, actionLabel ? 4200 : 1800);
 }
 
 /* ---------- 右键菜单 ---------- */
@@ -859,6 +915,7 @@ function showSessionMenu(x, y, sessionId) {
     <button data-smenu="move">改归属…</button>
     <button data-smenu="rename">重命名…</button>
     ${found.project ? `<button data-smenu="unfile">移出项目（回到待归类）</button>` : ''}
+    ${DATA.oneoff.some(x => x.id === sessionId) ? `<button data-smenu="unoneoff">移出一次性问答（回到待归类）</button>` : ''}
   `;
   document.body.appendChild(el);
   const r = el.getBoundingClientRect();
@@ -898,7 +955,7 @@ function reassignDialog(sessionId) {
   closeDialog();
   const found = findSession(sessionId);
   const s = found.session;
-  const current = found.project ? found.project.id : '__loose';
+  const current = containerOf(sessionId) || '__loose';
   const el = document.createElement('div');
   el.className = 'dialog-backdrop';
   el.dataset.session = sessionId;
@@ -963,9 +1020,54 @@ function saveRename(id) {
   toast('已重命名（仅台账显示名）');
 }
 
-function moveSession(sessionId, target) {
+function containerOf(sessionId) {
+  for (const p of DATA.projects) {
+    if (p.sessions.some(x => x.id === sessionId)) return p.id;
+  }
+  if (DATA.loose.some(x => x.id === sessionId)) return '__loose';
+  if (DATA.oneoff.some(x => x.id === sessionId)) return '__oneoff';
+  return null;
+}
+
+function labelOf(target) {
+  if (target === '__loose') return '待归类';
+  if (target === '__oneoff') return '一次性问答';
+  const p = findProject(target);
+  return p ? p.name : target;
+}
+
+function confirmMove(sessionId, target) {
+  closeFloating();
+  closeDialog();
+  const from = containerOf(sessionId);
+  if (from === target) { toast('已经在这个位置了'); return; }
+
+  const found = findSession(sessionId);
+  const el = document.createElement('div');
+  el.className = 'dialog-backdrop';
+  el.dataset.session = sessionId;
+  el.dataset.target = target;
+  el.innerHTML = `
+    <div class="dialog" role="dialog">
+      <h3>移动会话</h3>
+      <div class="move-line">「${found.session.title}」</div>
+      <div class="move-arrow"><b>${from ? labelOf(from) : '未归类'}</b> → <b>${labelOf(target)}</b></div>
+      <div class="hint" style="margin-top:8px">两个项目的摘要都会重算；移动后可以撤销。</div>
+      <div class="dialog-actions">
+        <button data-dialog-cancel>取消</button>
+        <button class="primary" data-confirm-move>移动</button>
+      </div>
+    </div>`;
+  document.body.appendChild(el);
+  el.addEventListener('click', ev => { if (ev.target === el) closeDialog(); });
+}
+
+let lastMove = null;
+
+function moveSession(sessionId, target, record = true) {
   closeDialog();
   closeFloating();
+  const from = containerOf(sessionId);
   const found = findSession(sessionId);
   const s = found.session;
 
@@ -987,10 +1089,20 @@ function moveSession(sessionId, target) {
   }
   render();
 
-  const label = target === '__loose' ? '待归类'
-    : target === '__oneoff' ? '一次性问答'
-    : (findProject(target) ? findProject(target).name : target);
-  toast('已移动到「' + label + '」· 真实版本会重算两个项目');
+  if (record) {
+    lastMove = { sessionId, from };
+    toast('已移动到「' + labelOf(target) + '」', '撤销', undoMove);
+  } else {
+    toast('已撤销移动');
+  }
+}
+
+function undoMove() {
+  if (!lastMove) return;
+  const { sessionId, from } = lastMove;
+  lastMove = null;
+  if (!from) return;
+  moveSession(sessionId, from, false);
 }
 
 /* ---------- 事件 ---------- */
@@ -1010,7 +1122,8 @@ document.addEventListener('click', e => {
     else if (act === 'summary') showSessionPreview(id, document.querySelector(`[data-session-row][data-open-session="${id}"]`));
     else if (act === 'move') reassignDialog(id);
     else if (act === 'rename') renameDialog(id);
-    else if (act === 'unfile') moveSession(id, '__loose');
+    else if (act === 'unfile') confirmMove(id, '__loose');
+    else if (act === 'unoneoff') confirmMove(id, '__loose');
     return;
   }
 
@@ -1018,7 +1131,15 @@ document.addEventListener('click', e => {
   const mv = e.target.closest('[data-move-to]');
   if (mv) {
     const dlg = mv.closest('.dialog-backdrop');
-    moveSession(dlg.dataset.session, mv.dataset.moveTo);
+    confirmMove(dlg.dataset.session, mv.dataset.moveTo);
+    return;
+  }
+
+  // 0.15 确认移动
+  const cm = e.target.closest('[data-confirm-move]');
+  if (cm) {
+    const dlg = cm.closest('.dialog-backdrop');
+    moveSession(dlg.dataset.session, dlg.dataset.target);
     return;
   }
 
@@ -1136,6 +1257,12 @@ document.addEventListener('dragleave', e => {
   if (target) target.classList.remove('drop-target');
 });
 
+function dropTargetId(target) {
+  if (target.dataset.projectRow) return target.dataset.projectRow;
+  if (target.hasAttribute('data-oneoff-head')) return '__oneoff';
+  return '__loose';
+}
+
 document.addEventListener('drop', e => {
   const target = e.target.closest('[data-project-row]') || e.target.closest('.loose-head');
   if (!target) return;
@@ -1143,7 +1270,7 @@ document.addEventListener('drop', e => {
   target.classList.remove('drop-target');
   const id = e.dataTransfer.getData('text/plain') || draggingId;
   if (!id) return;
-  moveSession(id, target.dataset.projectRow || '__loose');
+  confirmMove(id, dropTargetId(target));
 });
 
 document.addEventListener('keydown', e => {
