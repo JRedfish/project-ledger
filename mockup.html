@@ -58,6 +58,11 @@
   .sec-head .hint{ margin-left:auto; font-size:9.5px; opacity:.72; text-transform:none; letter-spacing:0; }
   .sec-head .add{ width:18px; height:18px; border:0; border-radius:5px; background:transparent; color:var(--muted); cursor:pointer; font-size:13px; }
   .sec-head .add:hover{ background:var(--surface-2); color:var(--txt); }
+  .panel-title{
+    padding:10px 12px 2px;
+    font-size:11.5px; font-weight:650; letter-spacing:.3px;
+    color:var(--txt); opacity:.9;
+  }
   .sec-toggle{
     display:flex; align-items:center; gap:6px;
     border:0; background:transparent; color:inherit;
@@ -339,6 +344,7 @@
       </div>
 
       <section class="section projects" id="projectSection">
+        <div class="panel-title">项目面板</div>
         <div class="sec-head">
           <button type="button" class="sec-toggle" id="projectToggle" data-toggle="__projects" aria-label="折叠或展开项目">
             <span class="chev">▾</span>
@@ -786,10 +792,13 @@ function render() {
   const pOpen = state.expanded.has('__projects');
   const pt = $('#projectToggle');
   if (pt) pt.querySelector('.chev').textContent = pOpen ? '⌄' : '›';
-  $('#projectBody').style.display = pOpen ? '' : 'none';
 
-
-  $('#projectBody').innerHTML = DATA.projects.map(projectRow).join('') + looseGroup();
+  $('#projectBody').innerHTML = `
+    <div id="projectsWrap" style="display:${pOpen ? 'block' : 'none'}">
+      ${DATA.projects.map(projectRow).join('')}
+    </div>
+    <div id="otherWrap">${looseGroup()}</div>
+  `;
   $('#nativeBody').innerHTML = nativeGroups();
 
   const found = findSession(state.session);
