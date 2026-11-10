@@ -58,6 +58,13 @@
   .sec-head .hint{ margin-left:auto; font-size:9.5px; opacity:.72; text-transform:none; letter-spacing:0; }
   .sec-head .add{ width:18px; height:18px; border:0; border-radius:5px; background:transparent; color:var(--muted); cursor:pointer; font-size:13px; }
   .sec-head .add:hover{ background:var(--surface-2); color:var(--txt); }
+  .sec-toggle{
+    display:flex; align-items:center; gap:6px;
+    border:0; background:transparent; color:inherit;
+    font: inherit; letter-spacing: inherit; text-transform: inherit;
+    padding:0; cursor:pointer;
+  }
+  .sec-toggle .chev{ width:12px; height:12px; font-size:9px; flex:none; }
   .sec-body{ overflow:auto; padding:2px 6px 8px; }
   .sec-body::-webkit-scrollbar{ width:8px; }
   .sec-body::-webkit-scrollbar-thumb{ background: color-mix(in srgb, var(--foreground, #e8e8e8) 12%, transparent); border-radius:4px; }
@@ -332,7 +339,10 @@
 
       <section class="section projects" id="projectSection">
         <div class="sec-head">
-          项目
+          <button type="button" class="sec-toggle" id="projectToggle" data-toggle="__projects" aria-label="折叠或展开项目">
+            <span class="chev">▾</span>
+            <span>项目</span>
+          </button>
           <span class="hint">右键看摘要</span>
           <button class="add" data-action="new" title="新建项目">＋</button>
         </div>
@@ -578,7 +588,8 @@ const DEFAULT_CHAT = [
 ];
 
 const DEFAULTS = { view: 'chat', session: 'beijing-hotel', project: 'beijing', layout: 'top', width: 286 };
-let state = { ...DEFAULTS, expanded: new Set(['beijing', '__oneoff']) };
+let state = { ...DEFAULTS, expanded: new Set(['beijing', '__oneoff', '__projects']) };
+
 let toastEl = null;
 let toastTimer = null;
 
@@ -609,7 +620,7 @@ function projectRow(p) {
   return `
     <div class="proj ${p.status === 'closed' ? 'closed' : ''} ${selected ? 'selected' : ''}"
          data-project-row="${p.id}" data-open-project="${p.id}">
-      <button class="chev" data-toggle="${p.id}" aria-label="${open ? '折叠' : '展开'}">${open ? '▾' : '▸'}</button>
+      <button class="chev" data-toggle="${p.id}" aria-label="${open ? '折叠' : '展开'}">${open ? '⌄' : '›'}</button>
       <span class="dot ${p.status}"></span>
       <span class="pname">${p.name}</span>
       <span class="pcount">${p.sessions.length}</span>
@@ -626,15 +637,20 @@ function projectRow(p) {
 }
 
 function looseGroup() {
+  const open = state.expanded.has('__loose');
   return `
-    <div class="loose-head">待归类 <span class="pcount">${DATA.loose.length}</span></div>
-    ${DATA.loose.map(s => `
+    <div class="loose-head" data-toggle="__loose">
+      <span class="chev">${open ? '⌄' : '›'}</span>
+      <span>待归类</span>
+      <span class="pcount">${DATA.loose.length}</span>
+    </div>
+    ${open ? DATA.loose.map(s => `
       <div class="sess loose ${state.session === s.id && state.view === 'chat' ? 'active' : ''}"
            data-open-session="${s.id}" data-session-row draggable="true"
            title="右键：改归属 / 重命名；也可以拖到项目上">
         <span class="sname">${s.title}</span>
         <span class="stime">${s.date}</span>
-      </div>`).join('')}
+      </div>`).join('') : ''}
     ${oneoffGroup()}
   `;
 }
@@ -644,7 +660,7 @@ function oneoffGroup() {
   const open = state.expanded.has('__oneoff');
   return `
     <div class="loose-head oneoff-head" data-oneoff-head data-toggle="__oneoff">
-      <span class="chev">${open ? '▾' : '▸'}</span>
+      <span class="chev">${open ? '⌄' : '›'}</span>
       <span>短问答</span>
       <span class="pcount">${DATA.oneoff.length}</span>
     </div>
@@ -766,6 +782,11 @@ function render() {
   const nb = $('#nativeBody');
   const ps = pb ? pb.scrollTop : 0;
   const ns = nb ? nb.scrollTop : 0;
+  const pOpen = state.expanded.has('__projects');
+  const pt = $('#projectToggle');
+  if (pt) pt.querySelector('.chev').textContent = pOpen ? '⌄' : '›';
+  $('#projectBody').style.display = pOpen ? '' : 'none';
+
 
   $('#projectBody').innerHTML = DATA.projects.map(projectRow).join('') + looseGroup();
   $('#nativeBody').innerHTML = nativeGroups();
@@ -1076,6 +1097,7 @@ function moveSession(sessionId, target, record = true) {
 
   if (target === '__loose') {
     DATA.loose.push(s);
+    state.expanded.add('__loose');
   } else if (target === '__oneoff') {
     DATA.oneoff.push(s);
     state.expanded.add('__oneoff');
@@ -1191,7 +1213,7 @@ document.addEventListener('click', e => {
   if (act) {
     const a = act.dataset.action;
     if (a === 'back') { state.view = 'chat'; render(); }
-    else if (a === 'reset') { state = { ...DEFAULTS, expanded: new Set(['beijing', '__oneoff']) }; render(); }
+    else if (a === 'reset') { state = { ...DEFAULTS, expanded: new Set(['beijing', '__oneoff', '__projects']) }; render(); }
     else if (a === 'pending') toast('原型：这里会打开“归类规则”说明');
     else if (a === 'send') toast('原型：发送未接入，真实版本会继续这条会话');
     else if (a === 'new') toast('原型：这里会新建一个空项目');
