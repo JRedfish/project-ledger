@@ -578,7 +578,7 @@ const DEFAULT_CHAT = [
 ];
 
 const DEFAULTS = { view: 'chat', session: 'beijing-hotel', project: 'beijing', layout: 'top', width: 286 };
-let state = { ...DEFAULTS, expanded: new Set(['beijing']) };
+let state = { ...DEFAULTS, expanded: new Set(['beijing', '__oneoff']) };
 let toastEl = null;
 let toastTimer = null;
 
@@ -645,9 +645,8 @@ function oneoffGroup() {
   return `
     <div class="loose-head oneoff-head" data-oneoff-head data-toggle="__oneoff">
       <span class="chev">${open ? '▾' : '▸'}</span>
-      <span>一次性问答</span>
+      <span>短问答</span>
       <span class="pcount">${DATA.oneoff.length}</span>
-      <span class="hint-inline">默认收起</span>
     </div>
     ${open ? DATA.oneoff.map(s => `
       <div class="sess loose oneoff-row ${state.session === s.id && state.view === 'chat' ? 'active' : ''}"
@@ -678,11 +677,11 @@ function chatHTML(found) {
   const isOneoff = DATA.oneoff.some(x => x.id === session.id);
   const crumb = project
     ? `<span class="link" data-open-project="${project.id}">${project.name}</span> / ${session.title}`
-    : `${isOneoff ? '一次性问答' : '待归类'} / ${session.title}`;
+    : `${isOneoff ? '短问答' : '待归类'} / ${session.title}`;
   const pill = project
     ? `<span class="pill ok">已归位 · 0.92</span>`
     : isOneoff
-      ? `<span class="pill">一次性问答</span>`
+      ? `<span class="pill">短问答</span>`
       : `<span class="pill warn">待归类</span>`;
   const chip = project
     ? `<button class="summary-chip" data-open-project="${project.id}">本会话摘要已更新 · 3 条结论 · 查看项目页 →</button>`
@@ -915,7 +914,7 @@ function showSessionMenu(x, y, sessionId) {
     <button data-smenu="move">改归属…</button>
     <button data-smenu="rename">重命名…</button>
     ${found.project ? `<button data-smenu="unfile">移出项目（回到待归类）</button>` : ''}
-    ${DATA.oneoff.some(x => x.id === sessionId) ? `<button data-smenu="unoneoff">移出一次性问答（回到待归类）</button>` : ''}
+    ${DATA.oneoff.some(x => x.id === sessionId) ? `<button data-smenu="unoneoff">移出短问答（回到待归类）</button>` : ''}
   `;
   document.body.appendChild(el);
   const r = el.getBoundingClientRect();
@@ -974,7 +973,7 @@ function reassignDialog(sessionId) {
           <span class="tick">${current === '__loose' ? '✓' : ''}</span>
         </button>
         <button class="choice" data-move-to="__oneoff">
-          <span class="dot closed"></span><span>一次性问答（不建项目）</span><span class="tick"></span>
+          <span class="dot closed"></span><span>短问答（不建项目）</span><span class="tick"></span>
         </button>
       </div>
       <div class="dialog-actions"><button data-dialog-cancel>取消</button></div>
@@ -1031,7 +1030,7 @@ function containerOf(sessionId) {
 
 function labelOf(target) {
   if (target === '__loose') return '待归类';
-  if (target === '__oneoff') return '一次性问答';
+  if (target === '__oneoff') return '短问答';
   const p = findProject(target);
   return p ? p.name : target;
 }
@@ -1079,6 +1078,7 @@ function moveSession(sessionId, target, record = true) {
     DATA.loose.push(s);
   } else if (target === '__oneoff') {
     DATA.oneoff.push(s);
+    state.expanded.add('__oneoff');
   } else {
     const p = findProject(target);
     if (p) { p.sessions.push(s); state.expanded.add(target); }
@@ -1191,7 +1191,7 @@ document.addEventListener('click', e => {
   if (act) {
     const a = act.dataset.action;
     if (a === 'back') { state.view = 'chat'; render(); }
-    else if (a === 'reset') { state = { ...DEFAULTS, expanded: new Set(['beijing']) }; render(); }
+    else if (a === 'reset') { state = { ...DEFAULTS, expanded: new Set(['beijing', '__oneoff']) }; render(); }
     else if (a === 'pending') toast('原型：这里会打开“归类规则”说明');
     else if (a === 'send') toast('原型：发送未接入，真实版本会继续这条会话');
     else if (a === 'new') toast('原型：这里会新建一个空项目');
