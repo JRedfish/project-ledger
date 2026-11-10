@@ -205,6 +205,49 @@
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   }
 
+  /* 会话级菜单 / 拖动 / 对话框 */
+  .sess[draggable="true"]{ cursor:grab; }
+  .sess.dragging{ opacity:.4; }
+  .proj.drop-target, .loose-head.drop-target{
+    outline:1px dashed color-mix(in srgb, var(--accent) 55%, transparent);
+    outline-offset:-1px;
+    background:color-mix(in srgb, var(--accent) 10%, transparent);
+  }
+  .oneoff-note{ padding:6px 10px 2px; font-size:9.5px; color:var(--muted); opacity:.65; }
+  .pop-list{ margin:3px 0 0; padding-left:14px; font-size:11.5px; line-height:1.55; }
+  .pop-list li{ margin:2px 0; }
+
+  .dialog-backdrop{
+    position:fixed; inset:0; z-index:150; background:rgba(0,0,0,.35);
+    display:grid; place-items:center; backdrop-filter: blur(2px);
+  }
+  .dialog{
+    width:340px; padding:16px; border:1px solid var(--line); border-radius:12px;
+    background: color-mix(in srgb, var(--card, #1a1a1e) 98%, transparent);
+    box-shadow:0 24px 60px rgba(0,0,0,.45);
+  }
+  .dialog h3{ margin:0 0 4px; font-size:13px; font-weight:650; }
+  .dialog .hint{ font-size:10px; color:var(--muted); line-height:1.5; margin-bottom:8px; }
+  .dialog input{
+    width:100%; padding:7px 9px; border:1px solid var(--line); border-radius:7px;
+    background:var(--surface); color:var(--txt); font-size:12.5px; outline:none;
+  }
+  .dialog input:focus{ border-color:color-mix(in srgb, var(--accent) 50%, transparent); }
+  .choices{ display:flex; flex-direction:column; gap:3px; max-height:260px; overflow:auto; }
+  .choice{
+    display:flex; align-items:center; gap:8px; padding:7px 8px; border:0; border-radius:7px;
+    background:transparent; color:var(--txt); font-size:12px; text-align:left; cursor:pointer;
+  }
+  .choice:hover{ background:var(--surface-2); }
+  .choice.on{ background:color-mix(in srgb, var(--accent) 11%, transparent); }
+  .choice .tick{ margin-left:auto; color:var(--accent); font-size:11px; }
+  .dialog-actions{ display:flex; justify-content:flex-end; gap:6px; margin-top:12px; }
+  .dialog-actions button{
+    border:1px solid var(--line); background:transparent; color:var(--muted);
+    padding:5px 10px; border-radius:6px; cursor:pointer; font-size:11px;
+  }
+  .dialog-actions button.primary{ color:var(--accent); border-color:color-mix(in srgb, var(--accent) 40%, transparent); }
+
   /* 右键菜单 / 浮层 */
   .menu{
     position:fixed; z-index:100; min-width:188px; padding:5px;
@@ -474,7 +517,42 @@ const DATA = {
       { role: 'user', text: '一个临时问题：YAML 和 JSON 有什么区别？' },
       { role: 'assistant', text: 'JSON 更严格，适合程序读写；YAML 更好读，适合配置文件。两个都能表达同样的结构。' }
     ]
-  }
+  },
+
+  summaries: {
+    'beijing-hotel': {
+      latest: '范围缩到 A、B，等 B 的协议价确认。',
+      conclusions: ['排除 C：超预算 40%，通勤 12km 无直达。', 'A 胜在距离，B 胜在价格。'],
+      updated: '11-10 21:40',
+      turns: 6
+    },
+    'beijing-notice': {
+      latest: '提取出三条硬性住宿要求。',
+      conclusions: ['步行 30 分钟内、可开票、11-15 前入住。'],
+      updated: '11-09 15:20',
+      turns: 4
+    },
+    'beijing-transport': {
+      latest: '建议早高峰坐地铁。',
+      conclusions: ['地铁约 35 分钟，打车约 20 分钟。'],
+      updated: '11-08 18:05',
+      turns: 4
+    },
+    'gis-first': {
+      latest: '先确认精度要求，再定设备。',
+      conclusions: ['复核用无人机，施工放样用全站仪。'],
+      updated: '11-08 11:30',
+      turns: 4
+    },
+    'travel-flight': {
+      latest: '等放假时间确定再买票。',
+      conclusions: ['现在订退改成本高。'],
+      updated: '11-07 09:10',
+      turns: 4
+    }
+  },
+
+  oneoff: []
 };
 
 const DEFAULT_CHAT = [
@@ -498,6 +576,8 @@ function findSession(id) {
   }
   const loose = DATA.loose.find(x => x.id === id);
   if (loose) return { session: loose, project: null };
+  const one = DATA.oneoff.find(x => x.id === id);
+  if (one) return { session: one, project: null };
   for (const g of DATA.native) {
     const s = g.items.find(x => x.id === id);
     if (s) return { session: s, project: null };
@@ -520,7 +600,8 @@ function projectRow(p) {
     </div>
     ${open ? `<div class="sub">${p.sessions.map(s => `
       <div class="sess ${state.session === s.id && state.view === 'chat' ? 'active' : ''}"
-           data-open-session="${s.id}">
+           data-open-session="${s.id}" data-session-row draggable="true"
+           title="右键：改归属 / 重命名；也可以拖到别的项目">
         <span class="sname">${s.title}</span>
         <span class="stime">${s.date}</span>
       </div>`).join('')}</div>` : ''}
@@ -532,10 +613,12 @@ function looseGroup() {
     <div class="loose-head">待归类 <span class="pcount">${DATA.loose.length}</span></div>
     ${DATA.loose.map(s => `
       <div class="sess loose ${state.session === s.id && state.view === 'chat' ? 'active' : ''}"
-           data-open-session="${s.id}">
+           data-open-session="${s.id}" data-session-row draggable="true"
+           title="右键：改归属 / 重命名；也可以拖到项目上">
         <span class="sname">${s.title}</span>
         <span class="stime">${s.date}</span>
       </div>`).join('')}
+    ${DATA.oneoff.length ? `<div class="oneoff-note">一次性问答 ${DATA.oneoff.length} 条 · 已隐藏</div>` : ''}
   `;
 }
 
@@ -753,9 +836,198 @@ function showPreview(projectId, anchor) {
   el.style.top = Math.max(8, Math.min(rect.top, window.innerHeight - 220)) + 'px';
 }
 
+/* ---------- 会话级：摘要 / 菜单 / 改归属 / 重命名 / 移动 ---------- */
+function sessionSummary(s) {
+  return DATA.summaries[s.id] || {
+    latest: (DATA.chats[s.id] || DEFAULT_CHAT).slice(-1)[0].text,
+    conclusions: ['（原型：这条会话还没有结构化摘要）'],
+    updated: '11-10 21:40',
+    turns: Math.round(((DATA.chats[s.id] || DEFAULT_CHAT).length) / 2)
+  };
+}
+
+function showSessionMenu(x, y, sessionId) {
+  closeFloating();
+  const found = findSession(sessionId);
+  const el = document.createElement('div');
+  el.className = 'menu';
+  el.dataset.session = sessionId;
+  el.innerHTML = `
+    <button data-smenu="open">打开会话</button>
+    <button data-smenu="summary">查看本会话摘要</button>
+    <div class="sep"></div>
+    <button data-smenu="move">改归属…</button>
+    <button data-smenu="rename">重命名…</button>
+    ${found.project ? `<button data-smenu="unfile">移出项目（回到待归类）</button>` : ''}
+  `;
+  document.body.appendChild(el);
+  const r = el.getBoundingClientRect();
+  el.style.left = Math.min(x, window.innerWidth - r.width - 8) + 'px';
+  el.style.top = Math.min(y, window.innerHeight - r.height - 8) + 'px';
+}
+
+function showSessionPreview(sessionId, anchor) {
+  closeFloating();
+  const found = findSession(sessionId);
+  const s = found.session;
+  const sm = sessionSummary(s);
+  const el = document.createElement('div');
+  el.className = 'popover';
+  el.innerHTML = `
+    <div class="pop-head">${s.title}<span class="status ${found.project ? found.project.status : 'waiting'}">${found.project ? '已归位' : '待归类'}</span></div>
+    <div class="pop-label">近况</div>
+    <p>${sm.latest}</p>
+    <div class="pop-label">结论</div>
+    <ul class="pop-list">${sm.conclusions.map(c => `<li>${c}</li>`).join('')}</ul>
+    <div class="pop-foot">${sm.turns} 个来回 · 更新 ${sm.updated}<button data-pop-session="${s.id}">打开会话 →</button></div>
+  `;
+  document.body.appendChild(el);
+  const rect = anchor ? anchor.getBoundingClientRect() : { right: 300, left: 40, top: 120 };
+  let left = rect.right + 8;
+  if (left + 300 > window.innerWidth - 8) left = rect.left - 308;
+  el.style.left = Math.max(8, left) + 'px';
+  el.style.top = Math.max(8, Math.min(rect.top, window.innerHeight - 240)) + 'px';
+}
+
+function closeDialog() {
+  document.querySelectorAll('.dialog-backdrop').forEach(el => el.remove());
+}
+
+function reassignDialog(sessionId) {
+  closeFloating();
+  closeDialog();
+  const found = findSession(sessionId);
+  const s = found.session;
+  const current = found.project ? found.project.id : '__loose';
+  const el = document.createElement('div');
+  el.className = 'dialog-backdrop';
+  el.dataset.session = sessionId;
+  el.innerHTML = `
+    <div class="dialog" role="dialog">
+      <h3>把「${s.title}」移到</h3>
+      <div class="hint">移动后，两个项目的摘要都会重算。真实版本会保留一次撤销记录。</div>
+      <div class="choices">
+        ${DATA.projects.map(p => `
+          <button class="choice ${current === p.id ? 'on' : ''}" data-move-to="${p.id}">
+            <span class="dot ${p.status}"></span><span>${p.name}</span>
+            <span class="tick">${current === p.id ? '✓' : ''}</span>
+          </button>`).join('')}
+        <button class="choice ${current === '__loose' ? 'on' : ''}" data-move-to="__loose">
+          <span class="dot closed"></span><span>待归类</span>
+          <span class="tick">${current === '__loose' ? '✓' : ''}</span>
+        </button>
+        <button class="choice" data-move-to="__oneoff">
+          <span class="dot closed"></span><span>一次性问答（不建项目）</span><span class="tick"></span>
+        </button>
+      </div>
+      <div class="dialog-actions"><button data-dialog-cancel>取消</button></div>
+    </div>
+  `;
+  document.body.appendChild(el);
+  el.addEventListener('click', ev => { if (ev.target === el) closeDialog(); });
+}
+
+function renameDialog(sessionId) {
+  closeFloating();
+  closeDialog();
+  const found = findSession(sessionId);
+  const s = found.session;
+  const el = document.createElement('div');
+  el.className = 'dialog-backdrop';
+  el.innerHTML = `
+    <div class="dialog" role="dialog">
+      <h3>重命名会话</h3>
+      <div class="hint">只改台账里的显示名；Hermes 原生列表的标题不变。</div>
+      <input id="renameInput" value="${s.title.replace(/"/g, '&quot;')}" />
+      <div class="dialog-actions">
+        <button data-dialog-cancel>取消</button>
+        <button class="primary" data-rename-save="${s.id}">保存</button>
+      </div>
+    </div>`;
+  document.body.appendChild(el);
+  const input = el.querySelector('#renameInput');
+  input.focus();
+  input.select();
+  input.addEventListener('keydown', ev => { if (ev.key === 'Enter') saveRename(s.id); });
+}
+
+function saveRename(id) {
+  const input = document.querySelector('#renameInput');
+  if (!input) return;
+  const v = input.value.trim();
+  if (!v) return;
+  const found = findSession(id);
+  found.session.title = v;
+  closeDialog();
+  render();
+  toast('已重命名（仅台账显示名）');
+}
+
+function moveSession(sessionId, target) {
+  closeDialog();
+  closeFloating();
+  const found = findSession(sessionId);
+  const s = found.session;
+
+  if (found.project) found.project.sessions = found.project.sessions.filter(x => x.id !== sessionId);
+  DATA.loose = DATA.loose.filter(x => x.id !== sessionId);
+  DATA.oneoff = DATA.oneoff.filter(x => x.id !== sessionId);
+
+  if (target === '__loose') {
+    DATA.loose.push(s);
+  } else if (target === '__oneoff') {
+    DATA.oneoff.push(s);
+  } else {
+    const p = findProject(target);
+    if (p) { p.sessions.push(s); state.expanded.add(target); }
+  }
+
+  if (state.session === sessionId) {
+    state.project = target.startsWith('__') ? null : target;
+  }
+  render();
+
+  const label = target === '__loose' ? '待归类'
+    : target === '__oneoff' ? '一次性问答'
+    : (findProject(target) ? findProject(target).name : target);
+  toast('已移动到「' + label + '」· 真实版本会重算两个项目');
+}
+
 /* ---------- 事件 ---------- */
+let suppressClickUntil = 0;
+
 document.addEventListener('click', e => {
-  // 1. 菜单项
+  if (Date.now() < suppressClickUntil) return;
+
+  // 0. 会话菜单项
+  const sm = e.target.closest('[data-smenu]');
+  if (sm) {
+    const menu = sm.closest('.menu');
+    const id = menu.dataset.session;
+    const act = sm.dataset.smenu;
+    closeFloating();
+    if (act === 'open') openSession(id);
+    else if (act === 'summary') showSessionPreview(id, document.querySelector(`[data-session-row][data-open-session="${id}"]`));
+    else if (act === 'move') reassignDialog(id);
+    else if (act === 'rename') renameDialog(id);
+    else if (act === 'unfile') moveSession(id, '__loose');
+    return;
+  }
+
+  // 0.1 改归属对话框
+  const mv = e.target.closest('[data-move-to]');
+  if (mv) {
+    const dlg = mv.closest('.dialog-backdrop');
+    moveSession(dlg.dataset.session, mv.dataset.moveTo);
+    return;
+  }
+
+  // 0.2 重命名保存 / 取消
+  const rs = e.target.closest('[data-rename-save]');
+  if (rs) { saveRename(rs.dataset.renameSave); return; }
+  if (e.target.closest('[data-dialog-cancel]')) { closeDialog(); return; }
+
+  // 1. 项目菜单项
   const mi = e.target.closest('[data-menu]');
   if (mi) {
     const menu = mi.closest('.menu');
@@ -771,6 +1043,9 @@ document.addEventListener('click', e => {
   // 2. 浮层里的“打开项目页”
   const po = e.target.closest('[data-pop-open]');
   if (po) { openProject(po.dataset.popOpen); return; }
+
+  const ps = e.target.closest('[data-pop-session]');
+  if (ps) { openSession(ps.dataset.popSession); return; }
 
   // 3. 展开 / 折叠
   const tg = e.target.closest('[data-toggle]');
@@ -815,14 +1090,64 @@ document.addEventListener('contextmenu', e => {
     showMenu(e.clientX, e.clientY, row.dataset.projectRow);
     return;
   }
+  const sess = e.target.closest('[data-session-row]');
+  if (sess && !sess.hasAttribute('data-native-row')) {
+    e.preventDefault();
+    showSessionMenu(e.clientX, e.clientY, sess.dataset.openSession);
+    return;
+  }
   if (e.target.closest('[data-native-row]')) {
     e.preventDefault();
     toast('原型：原生会话行不支持插件右键菜单');
   }
 });
 
+/* ---------- 拖动会话改归属 ---------- */
+let draggingId = null;
+
+document.addEventListener('dragstart', e => {
+  const sess = e.target.closest('[data-session-row]');
+  if (!sess) return;
+  draggingId = sess.dataset.openSession;
+  sess.classList.add('dragging');
+  e.dataTransfer.effectAllowed = 'move';
+  e.dataTransfer.setData('text/plain', draggingId);
+});
+
+document.addEventListener('dragend', e => {
+  const sess = e.target.closest('[data-session-row]');
+  if (sess) sess.classList.remove('dragging');
+  document.querySelectorAll('.drop-target').forEach(el => el.classList.remove('drop-target'));
+  draggingId = null;
+  suppressClickUntil = Date.now() + 250;
+});
+
+document.addEventListener('dragover', e => {
+  const target = e.target.closest('[data-project-row]') || e.target.closest('.loose-head');
+  if (!target || !draggingId) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'move';
+  document.querySelectorAll('.drop-target').forEach(el => { if (el !== target) el.classList.remove('drop-target'); });
+  target.classList.add('drop-target');
+});
+
+document.addEventListener('dragleave', e => {
+  const target = e.target.closest('[data-project-row]') || e.target.closest('.loose-head');
+  if (target) target.classList.remove('drop-target');
+});
+
+document.addEventListener('drop', e => {
+  const target = e.target.closest('[data-project-row]') || e.target.closest('.loose-head');
+  if (!target) return;
+  e.preventDefault();
+  target.classList.remove('drop-target');
+  const id = e.dataTransfer.getData('text/plain') || draggingId;
+  if (!id) return;
+  moveSession(id, target.dataset.projectRow || '__loose');
+});
+
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') closeFloating();
+  if (e.key === 'Escape') { closeFloating(); closeDialog(); }
 });
 
 window.addEventListener('scroll', closeFloating, true);
