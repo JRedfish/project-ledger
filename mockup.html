@@ -36,21 +36,27 @@
 
   /* ---------- 左侧栏 ---------- */
   .sidebar{
-    width: 260px; min-width: 260px;
-    border-right:1px solid var(--line);
-    display:flex; flex-direction:column; min-height:0;
-    background: color-mix(in srgb, var(--foreground, #e8e8e8) 2.5%, transparent);
-  }
-  .project-pane{
     width: var(--sidebar-w); min-width: var(--sidebar-w);
     border-right:1px solid var(--line);
     display:flex; flex-direction:column; min-height:0;
-    background: color-mix(in srgb, var(--foreground, #e8e8e8) 3.5%, transparent);
+    background: color-mix(in srgb, var(--foreground, #e8e8e8) 2.5%, transparent);
   }
   .sidebar-scroll{ flex:1 1 auto; min-height:0; overflow-y:auto; display:flex; flex-direction:column; }
   .sidebar-scroll::-webkit-scrollbar{ width:8px; }
   .sidebar-scroll::-webkit-scrollbar-thumb{ background: color-mix(in srgb, var(--foreground, #e8e8e8) 12%, transparent); border-radius:4px; }
   .sb-head{ display:flex; align-items:center; gap:8px; padding:12px 12px 6px; }
+
+  .tab-bar{ display:flex; gap:2px; padding:0 8px 6px; flex:none; }
+  .tab{
+    flex:1; height:26px; border:0; border-radius:6px; background:transparent;
+    color:var(--muted); font-size:11.5px; cursor:pointer; white-space:nowrap;
+  }
+  .tab:hover{ background:var(--surface-2); color:var(--txt); }
+  .tab.on{ background:var(--surface-2); color:var(--txt); font-weight:600; }
+  .tab-view{ flex:1 1 auto; min-height:0; display:flex; flex-direction:column; }
+  .tab-view[hidden]{ display:none; }
+  .tab-empty{ padding:22px 14px; color:var(--muted); font-size:11.5px; line-height:1.6; }
+  .tab-empty b{ display:block; color:var(--txt); font-size:12.5px; margin-bottom:4px; font-weight:600; }
   .brand{ font-size:13px; font-weight:650; letter-spacing:.2px; display:flex; align-items:center; gap:7px; }
   .brand .mark{ width:8px; height:8px; border-radius:50%; background:var(--accent); box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
   .sb-actions{ margin-left:auto; display:flex; gap:2px; }
@@ -101,7 +107,7 @@
   .section{ display:flex; flex-direction:column; min-height:0; }
   .section.projects{ flex:1 1 auto; min-height:0; }
   .section.native{ flex:1 1 auto; min-height:0; border-top:1px solid var(--line); }
-  .project-pane .sec-body, .sidebar .section.native .sec-body{ flex:1 1 auto; min-height:0; }
+  #projectsView .sec-body, .sidebar .section.native .sec-body{ flex:1 1 auto; min-height:0; }
   .sec-head{
     display:flex; align-items:center; gap:6px; padding:9px 12px 4px;
     color:var(--muted); font-size:10.5px; letter-spacing:.45px; text-transform:uppercase;
@@ -394,52 +400,66 @@
         </div>
       </div>
 
-      <div class="nav-list">
-        <button class="nav-item" data-action="native-module"><span class="ni">＋</span>新建会话</button>
-        <button class="nav-item" data-action="native-module"><span class="ni">◇</span>技能与工具</button>
-        <button class="nav-item" data-action="native-module"><span class="ni">◈</span>消息平台</button>
-        <button class="nav-item" data-action="native-module"><span class="ni">▤</span>产物</button>
-        <button class="nav-item" data-action="native-module"><span class="ni">◷</span>定时任务</button>
+      <div class="tab-bar">
+        <button class="tab on" data-tab="sessions">会话</button>
+        <button class="tab" data-tab="bots">机器人</button>
+        <button class="tab" data-tab="projects">项目面板</button>
       </div>
-      <div class="search-box" data-action="search"><span>⌕</span><span>搜索会话</span></div>
-      <div class="pinned-block">
-        <div class="sec-head">已置顶</div>
-        <div class="pin-item" data-open-session="beijing-hotel">
-          <span class="pin">⌖</span><span class="sname">酒店 A/B/C 初筛</span><span class="stime">11-10</span>
+
+      <div class="tab-view" id="sessionsView">
+        <div class="nav-list">
+          <button class="nav-item" data-action="native-module"><span class="ni">＋</span>新建会话</button>
+          <button class="nav-item" data-action="native-module"><span class="ni">◇</span>技能与工具</button>
+          <button class="nav-item" data-action="native-module"><span class="ni">◈</span>消息平台</button>
+          <button class="nav-item" data-action="native-module"><span class="ni">▤</span>产物</button>
+          <button class="nav-item" data-action="native-module"><span class="ni">◷</span>定时任务</button>
+        </div>
+        <div class="search-box" data-action="search"><span>⌕</span><span>搜索会话</span></div>
+        <div class="pinned-block">
+          <div class="sec-head">已置顶</div>
+          <div class="pin-item" data-open-session="beijing-hotel">
+            <span class="pin">⌖</span><span class="sname">酒店 A/B/C 初筛</span><span class="stime">11-10</span>
+          </div>
+        </div>
+
+        <div class="sidebar-scroll">
+          <section class="section native" id="nativeSection">
+            <div class="sec-head">
+              最近会话
+              <span class="hint">按时间 · 插件不改</span>
+            </div>
+            <div class="sec-body" id="nativeBody"></div>
+          </section>
+        </div>
+
+        <div class="cron-block">
+          <div class="sec-head">定时任务</div>
+          <div class="cron-item"><span>159655 标普500ETF</span><span class="when">3小时后</span></div>
+          <div class="cron-item"><span>AI Builders 日报</span><span class="when">5小时后</span></div>
+          <div class="cron-item"><span>存储周报</span><span class="when">4天后</span></div>
         </div>
       </div>
 
-      <div class="sidebar-scroll">
-        <section class="section native" id="nativeSection">
+      <div class="tab-view" id="projectsView" hidden>
+        <section class="section projects" id="projectSection">
           <div class="sec-head">
-            最近会话
-            <span class="hint">按时间 · 插件不改</span>
+            <button type="button" class="sec-toggle" id="projectToggle" data-toggle="__projects" aria-label="折叠或展开项目">
+              <span class="chev">▾</span>
+              <span>项目</span>
+            </button>
+            <span class="hint">右键看摘要</span>
+            <button class="add" data-action="new" title="新建项目">＋</button>
           </div>
-          <div class="sec-body" id="nativeBody"></div>
+          <div class="sec-body" id="projectBody"></div>
         </section>
       </div>
 
-      <div class="cron-block">
-        <div class="sec-head">定时任务</div>
-        <div class="cron-item"><span>159655 标普500ETF</span><span class="when">3小时后</span></div>
-        <div class="cron-item"><span>AI Builders 日报</span><span class="when">5小时后</span></div>
-        <div class="cron-item"><span>存储周报</span><span class="when">4天后</span></div>
-      </div>
-    </aside>
-
-    <aside class="project-pane" id="projectPane">
-      <section class="section projects" id="projectSection">
-        <div class="panel-title">项目面板</div>
-        <div class="sec-head">
-          <button type="button" class="sec-toggle" id="projectToggle" data-toggle="__projects" aria-label="折叠或展开项目">
-            <span class="chev">▾</span>
-            <span>项目</span>
-          </button>
-          <span class="hint">右键看摘要</span>
-          <button class="add" data-action="new" title="新建项目">＋</button>
+      <div class="tab-view" id="botsView" hidden>
+        <div class="tab-empty">
+          <b>机器人</b>
+          原生模块占位 · 插件不改
         </div>
-        <div class="sec-body" id="projectBody"></div>
-      </section>
+      </div>
     </aside>
 
     <main class="main" id="main"></main>
@@ -447,10 +467,10 @@
 
   <div class="ctrl">
     <span class="ctrl-title">原型控制</span>
-    <label>项目面板 <input id="widthRange" type="range" min="240" max="360" value="286"><span id="widthVal">286</span></label>
+    <label>侧栏 <input id="widthRange" type="range" min="240" max="360" value="286"><span id="widthVal">286</span></label>
     <button data-action="reset">重置</button>
     <span class="spacer"></span>
-    <span class="ctrl-note">原生模块保留 · 项目面板为新增 · 假数据</span>
+    <span class="ctrl-note">原生模块保留 · 项目面板为新增 tab · 假数据</span>
   </div>
 </div>
 
@@ -676,7 +696,7 @@ const DEFAULT_CHAT = [
   { role: 'assistant', text: '这里会显示真实对话；原型阶段只放占位内容。' }
 ];
 
-const DEFAULTS = { view: 'chat', session: 'beijing-hotel', project: 'beijing', layout: 'top', width: 286 };
+const DEFAULTS = { view: 'chat', session: 'beijing-hotel', project: 'beijing', tab: 'sessions', width: 286 };
 let state = { ...DEFAULTS, expanded: new Set(['__projects', '__loose', '__oneoff']) };
 
 let toastEl = null;
@@ -892,9 +912,21 @@ function render() {
   $('#projectBody').scrollTop = ps;
   $('#nativeBody').scrollTop = ns;
 
-  const pp = $('#projectPane');
-  pp.style.width = state.width + 'px';
-  pp.style.minWidth = state.width + 'px';
+  const sb = $('#sidebar');
+  sb.style.width = state.width + 'px';
+  sb.style.minWidth = state.width + 'px';
+  applyTab();
+}
+
+function applyTab() {
+  document.querySelectorAll('[data-tab]').forEach(b => {
+    b.classList.toggle('on', b.dataset.tab === state.tab);
+  });
+  const views = { sessions: 'sessionsView', bots: 'botsView', projects: 'projectsView' };
+  Object.entries(views).forEach(([k, id]) => {
+    const el = document.getElementById(id);
+    if (el) el.hidden = k !== state.tab;
+  });
 }
 
 /* ---------- 动作 ---------- */
@@ -1384,15 +1416,23 @@ document.addEventListener('keydown', e => {
 
 window.addEventListener('scroll', closeFloating, true);
 
+/* ---------- tab 切换 ---------- */
+document.querySelectorAll('[data-tab]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    state.tab = btn.dataset.tab;
+    applyTab();
+  });
+});
+
 /* ---------- 控制条 ---------- */
 const widthRange = document.getElementById('widthRange');
 const widthVal = document.getElementById('widthVal');
 widthRange.addEventListener('input', () => {
   state.width = Number(widthRange.value);
   widthVal.textContent = state.width;
-  const pp = document.getElementById('projectPane');
-  pp.style.width = state.width + 'px';
-  pp.style.minWidth = state.width + 'px';
+  const sb = document.getElementById('sidebar');
+  sb.style.width = state.width + 'px';
+  sb.style.minWidth = state.width + 'px';
 });
 
 /* ---------- 启动 ---------- */
