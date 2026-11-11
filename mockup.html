@@ -4,14 +4,25 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>project-ledger · 交互原型</title>
+<link rel="stylesheet" href="assets/codicon.css">
 <style>
   /* ---------- 主题变量：跟随 Hermes 的明暗主题 ---------- */
   :root{
     --sidebar-w: 286px;
+    --mock-text-2: var(--ui-text-secondary, color-mix(in srgb, var(--foreground, #e8e8e8) 74%, transparent));
+    --mock-text-3: var(--ui-text-tertiary, color-mix(in srgb, var(--foreground, #e8e8e8) 54%, transparent));
+    --mock-text-4: var(--ui-text-quaternary, color-mix(in srgb, var(--foreground, #e8e8e8) 36%, transparent));
+    --mock-stroke-3: var(--ui-stroke-tertiary, color-mix(in srgb, var(--accent) 10%, color-mix(in srgb, var(--foreground, #e8e8e8) 5%, transparent)));
+    --mock-stroke-4: var(--ui-stroke-quaternary, color-mix(in srgb, var(--accent) 6%, color-mix(in srgb, var(--foreground, #e8e8e8) 3%, transparent)));
+    --mock-hover: var(--ui-row-hover-background, color-mix(in srgb, var(--accent) 4%, color-mix(in srgb, var(--foreground, #e8e8e8) 3%, transparent)));
+    --mock-active: var(--ui-row-active-background, color-mix(in srgb, var(--accent) 8%, color-mix(in srgb, var(--foreground, #e8e8e8) 5%, transparent)));
+    --mock-sidebar-bg: var(--ui-sidebar-surface-background, color-mix(in srgb, var(--foreground, #e8e8e8) 2.5%, transparent));
+    --mock-editor-bg: var(--ui-editor-surface-background, var(--card, #17171a));
+    --mock-primary: var(--theme-primary, var(--accent));
     --txt: var(--foreground, #e8e8e8);
     --muted: var(--muted-foreground, #9a9a9f);
     --line: var(--border, rgba(127,127,127,.22));
-    --accent: var(--accent, #6ea8fe);
+    --accent: #6ea8fe;
     --surface: color-mix(in srgb, var(--foreground, #e8e8e8) 4%, transparent);
     --surface-2: color-mix(in srgb, var(--foreground, #e8e8e8) 7.5%, transparent);
     --panel: color-mix(in srgb, var(--card, #17171a) 94%, transparent);
@@ -37,22 +48,35 @@
   /* ---------- 左侧栏 ---------- */
   .sidebar{
     width: var(--sidebar-w); min-width: var(--sidebar-w);
-    border-right:1px solid var(--line);
+    border-right:1px solid var(--mock-stroke-3);
     display:flex; flex-direction:column; min-height:0;
-    background: color-mix(in srgb, var(--foreground, #e8e8e8) 2.5%, transparent);
+    background:var(--mock-sidebar-bg);
   }
   .sidebar-scroll{ flex:1 1 auto; min-height:0; overflow-y:auto; display:flex; flex-direction:column; }
   .sidebar-scroll::-webkit-scrollbar{ width:8px; }
   .sidebar-scroll::-webkit-scrollbar-thumb{ background: color-mix(in srgb, var(--foreground, #e8e8e8) 12%, transparent); border-radius:4px; }
   .sb-head{ display:flex; align-items:center; gap:8px; padding:12px 12px 6px; }
 
-  .tab-bar{ display:flex; gap:2px; padding:0 8px 6px; flex:none; }
-  .tab{
-    flex:1; height:26px; border:0; border-radius:6px; background:transparent;
-    color:var(--muted); font-size:11.5px; cursor:pointer; white-space:nowrap;
+  .tab-bar{
+    display:flex; height:28px; flex:none; padding:0;
+    background:var(--mock-sidebar-bg);
+    overflow-x:auto; scrollbar-width:none;
   }
-  .tab:hover{ background:var(--surface-2); color:var(--txt); }
-  .tab.on{ background:var(--surface-2); color:var(--txt); font-weight:600; }
+  .tab-bar::-webkit-scrollbar{ display:none; }
+  .tab{
+    flex:0 0 auto; height:28px; padding:0 10px;
+    border:0; border-radius:0; background:transparent;
+    color:var(--mock-text-3);
+    font-size:11px; font-weight:500; letter-spacing:.025em;
+    text-transform:uppercase; cursor:pointer; white-space:nowrap;
+  }
+  .tab + .tab{ border-left:1px solid var(--mock-stroke-4); }
+  .tab:hover{ color:var(--mock-text-2); background:var(--mock-hover); }
+  .tab.on{
+    color:var(--txt);
+    background:var(--mock-editor-bg);
+    box-shadow: inset 0 -2px 0 var(--mock-primary);
+  }
   .tab-view{ flex:1 1 auto; min-height:0; display:flex; flex-direction:column; }
   .tab-view[hidden]{ display:none; }
   .tab-empty{ padding:22px 14px; color:var(--muted); font-size:11.5px; line-height:1.6; }
@@ -60,17 +84,18 @@
   .brand{ font-size:13px; font-weight:650; letter-spacing:.2px; display:flex; align-items:center; gap:7px; }
   .brand .mark{ width:8px; height:8px; border-radius:50%; background:var(--accent); box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
   .sb-actions{ margin-left:auto; display:flex; gap:2px; }
-  .icon-btn{ width:24px; height:24px; border:0; border-radius:6px; background:transparent; color:var(--muted); cursor:pointer; font-size:13px; line-height:1; }
-  .icon-btn:hover{ background:var(--surface-2); color:var(--txt); }
+  .icon-btn{ width:24px; height:24px; border:0; border-radius:6px; background:transparent; color:var(--mock-text-3); cursor:pointer; font-size:13px; line-height:1; }
+  .icon-btn:hover{ background:var(--mock-hover); color:var(--txt); }
+  .icon-btn .codicon{ font-size:13px; }
 
   .nav-list{ display:flex; flex-direction:column; gap:1px; padding:2px 6px 6px; flex:none; }
   .nav-item{
-    display:flex; align-items:center; gap:8px; height:24px; padding:0 7px;
-    border:0; border-radius:6px; background:transparent; color:var(--muted);
-    font-size:12px; text-align:left; cursor:pointer;
+    display:flex; align-items:center; gap:6px; height:26px; padding:0 8px;
+    border:0; border-radius:6px; background:transparent; color:var(--mock-text-2);
+    font-size:13px; text-align:left; cursor:pointer;
   }
-  .nav-item:hover{ background:var(--surface-2); color:var(--txt); }
-  .nav-item .ni{ width:14px; text-align:center; font-size:12px; opacity:.8; }
+  .nav-item:hover{ background:var(--mock-hover); color:var(--txt); }
+  .nav-item .ni{ width:14px; text-align:center; font-size:14px; opacity:1; }
 
   .search-box{
     margin:0 8px 6px; padding:5px 8px; border:1px solid var(--line); border-radius:7px;
@@ -81,22 +106,22 @@
 
   .pinned-block{ padding:0 6px 2px; flex:none; }
   .pin-item{
-    display:flex; align-items:center; gap:8px; height:24px; padding:0 6px;
-    border-radius:6px; cursor:pointer; font-size:11.5px; color:var(--muted);
+    display:flex; align-items:center; gap:6px; height:26px; padding:0 8px;
+    border-radius:6px; cursor:pointer; font-size:13px; color:var(--mock-text-2);
   }
-  .pin-item:hover{ background:var(--surface-2); color:var(--txt); }
-  .pin-item .pin{ font-size:9px; opacity:.7; flex:none; }
+  .pin-item:hover{ background:var(--mock-hover); color:var(--txt); }
+  .pin-item .pin{ font-size:12px; opacity:.8; flex:none; }
 
   .cron-block{
     flex:none; border-top:1px solid var(--line); padding:2px 6px 8px;
     max-height:112px; overflow:auto;
   }
   .cron-item{
-    display:flex; align-items:center; gap:8px; height:24px; padding:0 6px;
-    border-radius:6px; font-size:11px; color:var(--muted);
+    display:flex; align-items:center; gap:6px; height:26px; padding:0 8px;
+    border-radius:6px; font-size:13px; color:var(--mock-text-2);
   }
-  .cron-item:hover{ background:var(--surface-2); color:var(--txt); }
-  .cron-item .when{ margin-left:auto; font-size:9.5px; opacity:.7; }
+  .cron-item:hover{ background:var(--mock-hover); color:var(--txt); }
+  .cron-item .when{ margin-left:auto; font-size:.6875rem; color:var(--mock-text-4); }
 
   .src{
     font-size:8.5px; padding:1px 4px; border-radius:3px;
@@ -109,71 +134,89 @@
   .section.native{ flex:1 1 auto; min-height:0; border-top:1px solid var(--line); }
   #projectsView .sec-body, .sidebar .section.native .sec-body{ flex:1 1 auto; min-height:0; }
   .sec-head{
-    display:flex; align-items:center; gap:6px; padding:9px 12px 4px;
-    color:var(--muted); font-size:10.5px; letter-spacing:.45px; text-transform:uppercase;
+    display:flex; align-items:center; gap:4px; padding:6px 8px 4px;
+    color:var(--mock-primary);
+    font-size:.64rem; font-weight:600; letter-spacing:.16em; text-transform:uppercase;
   }
-  .sec-head .hint{ margin-left:auto; font-size:9.5px; opacity:.72; text-transform:none; letter-spacing:0; }
-  .sec-head .add{ width:18px; height:18px; border:0; border-radius:5px; background:transparent; color:var(--muted); cursor:pointer; font-size:13px; }
-  .sec-head .add:hover{ background:var(--surface-2); color:var(--txt); }
+  .sec-head .hint{ margin-left:auto; font-size:.6875rem; font-weight:500; color:var(--mock-text-4); text-transform:none; letter-spacing:0; opacity:0; transition:opacity .12s; }
+  .sec-head:hover .hint{ opacity:1; }
+  .panel-dot{
+    width:8px; height:8px; border-radius:1px; flex:none;
+    background-color:var(--mock-primary);
+    background-image: repeating-linear-gradient(45deg, rgba(255,255,255,.3) 0 1px, transparent 1px 2px);
+    opacity:.9;
+  }
+  .sec-head .add{ width:18px; height:18px; border:0; border-radius:5px; background:transparent; color:var(--mock-text-3); cursor:pointer; font-size:12px; opacity:0; transition:opacity .12s; }
+  .sec-head:hover .add{ opacity:1; }
+  .sec-head .add:hover{ background:var(--mock-hover); color:var(--txt); }
+  .sec-head .add .codicon{ font-size:12px; }
   .panel-title{
     padding:10px 12px 2px;
     font-size:11.5px; font-weight:650; letter-spacing:.3px;
     color:var(--txt); opacity:.9;
   }
   .sec-toggle{
-    display:flex; align-items:center; gap:6px;
+    display:flex; align-items:center; gap:4px;
     border:0; background:transparent; color:inherit;
     font: inherit; letter-spacing: inherit; text-transform: inherit;
     padding:0; cursor:pointer;
   }
-  .sec-toggle .chev{ width:12px; height:12px; font-size:9px; flex:none; }
+  .sec-toggle .chev{ width:14px; height:14px; font-size:12px; flex:none; margin-left:2px; }
+  .sec-toggle:hover .chev, .sec-toggle:focus-visible .chev{ opacity:1; }
   .sec-body{ overflow:auto; padding:2px 6px 8px; }
   .sec-body::-webkit-scrollbar{ width:8px; }
   .sec-body::-webkit-scrollbar-thumb{ background: color-mix(in srgb, var(--foreground, #e8e8e8) 12%, transparent); border-radius:4px; }
 
   /* 项目行 */
   .proj{
-    display:flex; align-items:center; gap:6px; height:31px; padding:0 6px;
-    border-radius:7px; position:relative; cursor:default;
+    display:flex; align-items:center; gap:6px; height:26px; padding:0 8px;
+    border-radius:6px; position:relative; cursor:default;
   }
-  .proj:hover{ background:var(--surface-2); }
-  .proj.selected{ background: color-mix(in srgb, var(--accent) 13%, transparent); }
+  .proj:hover{ background:var(--mock-hover); }
+  .proj.selected{ background:var(--mock-active); }
   .proj.closed{ opacity:.5; }
   .chev{
-    width:15px; height:15px; border:0; background:transparent; color:var(--muted);
-    cursor:pointer; font-size:9px; line-height:1; padding:0;
+    width:14px; height:14px; border:0; background:transparent; color:var(--mock-text-4);
+    cursor:pointer; font-size:12px; line-height:1; padding:0;
+    display:inline-flex; align-items:center; justify-content:center; flex:none;
+    opacity:0; transition:opacity .12s;
   }
+  .chev .codicon{ font-size:12px; }
+  .proj:hover .chev, .proj:focus-within .chev{ opacity:1; }
   .dot{ width:6px; height:6px; border-radius:50%; flex:none; }
   .dot.active{ background:var(--accent); }
   .dot.waiting{ background:#c99a3f; }
   .dot.closed{ background:var(--muted); }
-  .pname{ font-size:12.5px; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer; }
+  .pname{ font-size:13px; color:var(--mock-text-2); flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer; }
   .pcount{
-    font-size:9.5px; color:var(--muted); background:var(--surface-2);
-    padding:1px 5px; border-radius:99px; font-variant-numeric:tabular-nums;
+    font-size:.6875rem; font-weight:500; color:var(--mock-text-4);
+    background:none; padding:0; border-radius:0; font-variant-numeric:tabular-nums;
   }
-  .ptime{ font-size:9.5px; color:var(--muted); width:32px; text-align:right; font-variant-numeric:tabular-nums; }
+  .ptime{ font-size:.6875rem; color:var(--mock-text-4); width:34px; text-align:right; font-variant-numeric:tabular-nums; }
+  .proj .pcount::after{ content:'·'; margin-left:6px; opacity:.6; }
 
-  .sub{ margin: 1px 0 3px 20px; padding-left:7px; border-left:1px solid var(--line); }
+  .sub{ margin: 1px 0 3px 18px; padding-left:6px; border-left:1px solid var(--mock-stroke-4); }
   .sess{
-    display:flex; align-items:center; gap:8px; height:26px; padding:0 6px;
+    display:flex; align-items:center; gap:6px; height:26px; padding:0 8px;
     border-radius:6px; cursor:pointer;
   }
-  .sess:hover{ background:var(--surface-2); }
-  .sess.active{ background: color-mix(in srgb, var(--accent) 12%, transparent); }
-  .sname{ font-size:11.5px; color:var(--muted); flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .sess .lead{ width:26px; flex:none; }
+  .sess:hover{ background:var(--mock-hover); }
+  .sess.active{ background:var(--mock-active); }
+  .sname{ font-size:13px; color:var(--mock-text-2); flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .sess.active .sname{ color:var(--txt); }
-  .stime{ font-size:9.5px; color:var(--muted); opacity:.7; font-variant-numeric:tabular-nums; }
+  .stime{ font-size:.6875rem; color:var(--mock-text-4); opacity:1; font-variant-numeric:tabular-nums; }
 
   .loose-head{
-    margin:8px 6px 2px; padding-top:8px; border-top:1px dashed var(--line);
-    display:flex; align-items:center; gap:6px;
-    color:var(--muted); font-size:10.5px; letter-spacing:.4px; text-transform:uppercase;
+    margin:6px 0 0; padding:6px 8px 4px; border-top:1px solid var(--mock-stroke-4);
+    display:flex; align-items:center; gap:4px;
+    color:var(--mock-primary); font-size:.64rem; font-weight:600; letter-spacing:.16em; text-transform:uppercase;
   }
-  .loose-head .pcount{ margin-left:auto; }
-  .loose-head > .chev{ display:inline-block; width:12px; flex:none; text-align:center; }
+  .loose-head .pcount{ margin-left:0; }
+  .loose-head > .chev{ margin-left:auto; }
+  .loose-head:hover > .chev{ opacity:1; }
   .sess.loose{ opacity:.9; }
-  .ngroup{ padding:8px 6px 3px; font-size:9.5px; color:var(--muted); letter-spacing:.4px; text-transform:uppercase; opacity:.8; }
+  .ngroup{ padding:8px 8px 2px; font-size:.64rem; font-weight:600; color:var(--mock-text-4); letter-spacing:.12em; text-transform:uppercase; opacity:1; }
   .native-row .sname{ color:var(--txt); opacity:.9; }
 
   /* ---------- 右侧主区域 ---------- */
@@ -217,9 +260,11 @@
     background:var(--surface);
   }
   .composer .send{
-    margin-left:auto; border:0; border-radius:6px; padding:4px 9px; cursor:pointer;
-    background:color-mix(in srgb, var(--accent) 18%, transparent); color:var(--accent); font-size:11px;
+    margin-left:auto; border:0; border-radius:6px; padding:4px 6px; cursor:pointer;
+    background:transparent; color:var(--mock-text-3); font-size:11px;
   }
+  .composer .send:hover{ background:var(--mock-hover); color:var(--txt); }
+  .composer .send .codicon{ font-size:12px; }
 
   /* 项目页 */
   .page{ flex:1; overflow:auto; padding:16px 26px 32px; }
@@ -395,8 +440,8 @@
       <div class="sb-head">
         <div class="brand"><span class="mark"></span>Hermes</div>
         <div class="sb-actions">
-          <button class="icon-btn" data-action="search" title="搜索">⌕</button>
-          <button class="icon-btn" data-action="settings" title="设置">⚙</button>
+          <button class="icon-btn" data-action="search" title="搜索"><i class="codicon codicon-search"></i></button>
+          <button class="icon-btn" data-action="settings" title="设置"><i class="codicon codicon-settings-gear"></i></button>
         </div>
       </div>
 
@@ -408,23 +453,24 @@
 
       <div class="tab-view" id="sessionsView">
         <div class="nav-list">
-          <button class="nav-item" data-action="native-module"><span class="ni">＋</span>新建会话</button>
-          <button class="nav-item" data-action="native-module"><span class="ni">◇</span>技能与工具</button>
-          <button class="nav-item" data-action="native-module"><span class="ni">◈</span>消息平台</button>
-          <button class="nav-item" data-action="native-module"><span class="ni">▤</span>产物</button>
-          <button class="nav-item" data-action="native-module"><span class="ni">◷</span>定时任务</button>
+          <button class="nav-item" data-action="native-module"><i class="codicon codicon-add ni"></i>新建会话</button>
+          <button class="nav-item" data-action="native-module"><i class="codicon codicon-tools ni"></i>技能与工具</button>
+          <button class="nav-item" data-action="native-module"><i class="codicon codicon-comment-discussion ni"></i>消息平台</button>
+          <button class="nav-item" data-action="native-module"><i class="codicon codicon-package ni"></i>产物</button>
+          <button class="nav-item" data-action="native-module"><i class="codicon codicon-clock ni"></i>定时任务</button>
         </div>
-        <div class="search-box" data-action="search"><span>⌕</span><span>搜索会话</span></div>
+        <div class="search-box" data-action="search"><i class="codicon codicon-search"></i><span>搜索会话</span></div>
         <div class="pinned-block">
-          <div class="sec-head">已置顶</div>
+          <div class="sec-head"><span class="panel-dot"></span>已置顶</div>
           <div class="pin-item" data-open-session="beijing-hotel">
-            <span class="pin">⌖</span><span class="sname">酒店 A/B/C 初筛</span><span class="stime">11-10</span>
+            <i class="codicon codicon-pin pin"></i><span class="sname">酒店 A/B/C 初筛</span><span class="stime">11-10</span>
           </div>
         </div>
 
         <div class="sidebar-scroll">
           <section class="section native" id="nativeSection">
             <div class="sec-head">
+              <span class="panel-dot"></span>
               最近会话
               <span class="hint">按时间 · 插件不改</span>
             </div>
@@ -433,7 +479,7 @@
         </div>
 
         <div class="cron-block">
-          <div class="sec-head">定时任务</div>
+          <div class="sec-head"><span class="panel-dot"></span>定时任务</div>
           <div class="cron-item"><span>159655 标普500ETF</span><span class="when">3小时后</span></div>
           <div class="cron-item"><span>AI Builders 日报</span><span class="when">5小时后</span></div>
           <div class="cron-item"><span>存储周报</span><span class="when">4天后</span></div>
@@ -444,11 +490,13 @@
         <section class="section projects" id="projectSection">
           <div class="sec-head">
             <button type="button" class="sec-toggle" id="projectToggle" data-toggle="__projects" aria-label="折叠或展开项目">
-              <span class="chev">▾</span>
+              <span class="panel-dot"></span>
               <span>项目</span>
+              <span class="pcount" id="projectCount">4</span>
+              <span class="chev"><i class="codicon codicon-chevron-down"></i></span>
             </button>
             <span class="hint">右键看摘要</span>
-            <button class="add" data-action="new" title="新建项目">＋</button>
+            <button class="add" data-action="new" title="新建项目"><i class="codicon codicon-add"></i></button>
           </div>
           <div class="sec-body" id="projectBody"></div>
         </section>
@@ -725,11 +773,11 @@ function findSession(id) {
 /* ---------- 侧栏 ---------- */
 function projectRow(p) {
   const open = state.expanded.has(p.id);
-  const selected = state.view === 'project' && state.project === p.id;
+  const selected = state.project === p.id;
   return `
     <div class="proj ${p.status === 'closed' ? 'closed' : ''} ${selected ? 'selected' : ''}"
          data-project-row="${p.id}" data-open-project="${p.id}">
-      <button class="chev" data-toggle="${p.id}" aria-label="${open ? '折叠' : '展开'}">${open ? '⌄' : '›'}</button>
+      <button class="chev" data-toggle="${p.id}" aria-label="${open ? '折叠' : '展开'}"><i class="codicon ${open ? 'codicon-chevron-down' : 'codicon-chevron-right'}"></i></button>
       <span class="dot ${p.status}"></span>
       <span class="pname">${p.name}</span>
       <span class="pcount">${p.sessions.length}</span>
@@ -749,14 +797,16 @@ function looseGroup() {
   const open = state.expanded.has('__loose');
   return `
     <div class="loose-head" data-toggle="__loose">
-      <span class="chev">${open ? '⌄' : '›'}</span>
+      <span class="panel-dot"></span>
       <span>待归类</span>
       <span class="pcount">${DATA.loose.length}</span>
+      <span class="chev"><i class="codicon ${open ? 'codicon-chevron-down' : 'codicon-chevron-right'}"></i></span>
     </div>
     ${open ? DATA.loose.map(s => `
       <div class="sess loose ${state.session === s.id && state.view === 'chat' ? 'active' : ''}"
            data-open-session="${s.id}" data-session-row draggable="true"
            title="右键：改归属 / 重命名；也可以拖到项目上">
+        <span class="lead"></span>
         <span class="sname">${s.title}</span>
         <span class="stime">${s.date}</span>
       </div>`).join('') : ''}
@@ -769,14 +819,16 @@ function oneoffGroup() {
   const open = state.expanded.has('__oneoff');
   return `
     <div class="loose-head oneoff-head" data-oneoff-head data-toggle="__oneoff">
-      <span class="chev">${open ? '⌄' : '›'}</span>
+      <span class="panel-dot"></span>
       <span>短问答</span>
       <span class="pcount">${DATA.oneoff.length}</span>
+      <span class="chev"><i class="codicon ${open ? 'codicon-chevron-down' : 'codicon-chevron-right'}"></i></span>
     </div>
     ${open ? DATA.oneoff.map(s => `
       <div class="sess loose oneoff-row ${state.session === s.id && state.view === 'chat' ? 'active' : ''}"
            data-open-session="${s.id}" data-session-row draggable="true"
            title="右键：改归属 / 重命名；也可以拖到项目上">
+        <span class="lead"></span>
         <span class="sname">${s.title}</span>
         <span class="stime">${s.date}</span>
       </div>`).join('') : ''}
@@ -829,7 +881,7 @@ function chatHTML(found) {
     </div>
     <div class="composer">
       <span>继续这个项目…</span>
-      <button class="send" data-action="send">发送</button>
+      <button class="send" data-action="send" aria-label="发送"><i class="codicon codicon-send"></i></button>
     </div>
   `;
 }
@@ -894,7 +946,7 @@ function render() {
   const ns = nb ? nb.scrollTop : 0;
   const pOpen = state.expanded.has('__projects');
   const pt = $('#projectToggle');
-  if (pt) pt.querySelector('.chev').textContent = pOpen ? '⌄' : '›';
+  if (pt) pt.querySelector('.chev').innerHTML = `<i class="codicon ${pOpen ? 'codicon-chevron-down' : 'codicon-chevron-right'}"></i>`;
 
   $('#projectBody').innerHTML = `
     <div id="projectsWrap" style="display:${pOpen ? 'block' : 'none'}">
@@ -903,6 +955,8 @@ function render() {
     <div id="otherWrap">${looseGroup()}</div>
   `;
   $('#nativeBody').innerHTML = nativeGroups();
+  const pc = $('#projectCount');
+  if (pc) pc.textContent = DATA.projects.length;
 
   const found = findSession(state.session);
   $('#main').innerHTML = state.view === 'project' && state.project

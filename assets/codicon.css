@@ -1,0 +1,45 @@
+/* Minimal codicon subset for the prototype — same font the Hermes desktop app uses. */
+@font-face {
+  font-family: "codicon";
+  src: url("./codicon.ttf") format("truetype");
+  font-weight: normal;
+  font-style: normal;
+  font-display: block;
+}
+
+.codicon[class*='codicon-'] {
+  font: normal normal normal 16px/1 codicon;
+  display: inline-block;
+  text-decoration: none;
+  text-align: center;
+  text-transform: none;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  user-select: none;
+}
+
+.codicon-add:before { content: "\ea60"; }
+.codicon-search:before { content: "\ea6d"; }
+.codicon-pin:before { content: "\eb2b"; }
+.codicon-chevron-right:before { content: "\eab6"; }
+.codicon-chevron-down:before { content: "\eab4"; }
+.codicon-chevron-left:before { content: "\eab5"; }
+.codicon-settings-gear:before { content: "\eb51"; }
+.codicon-tools:before { content: "\eb6d"; }
+.codicon-comment-discussion:before { content: "\eac7"; }
+.codicon-package:before { content: "\eb29"; }
+.codicon-clock:before { content: "\ea82"; }
+.codicon-account:before { content: "\eb99"; }
+.codicon-send:before { content: "\ec0f"; }
+.codicon-close:before { content: "\ea76"; }
+.codicon-check:before { content: "\eab2"; }
+.codicon-ellipsis:before { content: "\ea7c"; }
+.codicon-history:before { content: "\ea82"; }
+.codicon-archive:before { content: "\ea98"; }
+.codicon-inbox:before { content: "\eb09"; }
+.codicon-hubot:before { content: "\eb08"; }
+.codicon-robot:before { content: "\ec20"; }
+.codicon-sparkle:before { content: "\ec10"; }
+.codicon-project:before { content: "\eb30"; }
+.codicon-folder:before { content: "\ea83"; }
+.codicon-arrow-right:before { content: "\ea9c"; }
