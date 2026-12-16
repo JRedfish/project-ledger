@@ -1,10 +1,7 @@
 """命令行入口。
 
-阶段 1 已实现两个子命令：
-
-- ``ingest --days N --dry-run``：只读 state.db、只打印会话表格；
-- ``summarize --days N [--plan]``：生成会话摘要。``--plan`` 只算分块计划，
-  不调用模型、不写盘；正式跑才写 ``~/HermesProjects/summaries/``。
+阶段 1：引擎（ingest / summarize / classify / pages / assign）。
+阶段 2：触发（hook / tick / daily），复用同一套引擎。
 """
 
 from __future__ import annotations
@@ -12,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import sqlite3
+import subprocess
 import sys
 import unicodedata
 from datetime import datetime
@@ -20,8 +18,8 @@ from typing import List, Optional, Sequence
 
 from ledger import __version__
 
-# 阶段 1 的引擎模块。dry-run / plan 只读；写盘要走 store 的原子写。
-from ledger import classify, db, llm, store, summarize
+# 引擎模块。dry-run / plan 只读；写盘要走 store 的原子写。
+from ledger import classify, db, llm, store, summarize, trigger
 
 # 列定义：(表头, 宽度, 对齐)。宽度按终端显示列计算，中文算 2 列。
 _COLUMNS = (
@@ -475,10 +473,96 @@ def cmd_pages(args: argparse.Namespace) -> int:
     return 0 if failed == 0 else 1
 
 
+def cmd_hook(args: argparse.Namespace) -> int:
+    """Hermes post_llm_call shell hook 的入口；stdout 必须是一个 JSON 对象。"""
+
+    store_obj = store.Store(args.data_root) if args.data_root else store.Store()
+    if args.session_id:
+        trigger.handle_hook_payload({"session_id": args.session_id}, store_obj=store_obj)
+        print("{}")
+        return 0
+
+    raw = ""
+    try:
+        raw = sys.stdin.read()
+    except Exception:
+        raw = ""
+    try:
+        payload = json.loads(raw) if raw.strip() else {}
+    except json.JSONDecodeError:
+        payload = {}
+    if not isinstance(payload, dict):
+        payload = {}
+
+    session_id = str(payload.get("session_id") or "").strip()
+    if not session_id and isinstance(payload.get("extra"), dict):
+        session_id = str(payload["extra"].get("session_id") or "").strip()
+
+    if args.detach and session_id:
+        try:
+            store_obj.ensure()
+            command = [
+                sys.executable,
+                "-m",
+                "ledger.cli",
+                "hook",
+                "--session-id",
+                session_id,
+            ]
+            if args.data_root:
+                command += ["--data-root", args.data_root]
+            log_path = store_obj.logs_dir / "hook.log"
+            with log_path.open("a", encoding="utf-8") as log_handle:
+                subprocess.Popen(
+                    command,
+                    stdin=subprocess.DEVNULL,
+                    stdout=log_handle,
+                    stderr=log_handle,
+                    start_new_session=True,
+                    close_fds=True,
+                    cwd=str(Path(__file__).resolve().parent.parent),
+                )
+        except Exception as exc:
+            store_obj.append_log("hook 启动失败：{}".format(exc))
+        print("{}")
+        return 0
+
+    trigger.handle_hook_payload(payload, store_obj=store_obj)
+    print("{}")
+    return 0
+
+
+def cmd_tick(args: argparse.Namespace) -> int:
+    store_obj = store.Store(args.data_root) if args.data_root else store.Store()
+    results = trigger.tick_idle(
+        store_obj=store_obj,
+        idle_minutes=args.idle_minutes,
+        days=args.days,
+    )
+    print("project-ledger {} · tick（空闲刷新）".format(__version__))
+    print("处理 {} 条空闲会话；数据目录：{}".format(len(results), store_obj.root))
+    for item in results:
+        print("  {}  {}{}".format(item.session_id[:14], item.summary, " / " + item.classification))
+    return 0
+
+
+def cmd_daily(args: argparse.Namespace) -> int:
+    store_obj = store.Store(args.data_root) if args.data_root else store.Store()
+    result = trigger.daily_reconcile(store_obj=store_obj, days=args.days)
+    print("project-ledger {} · daily（每日校对）".format(__version__))
+    print(
+        "扫描 {} 条，补元数据 {} 条，短问答 {} 条，待归类 {} 条，错误 {} 条。".format(
+            result.scanned, result.touched, result.one_off, result.pending, result.errors
+        )
+    )
+    print("数据目录：{}".format(store_obj.root))
+    return 0 if result.errors == 0 else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ledger",
-        description="Hermes 对话台账引擎（阶段 1：只读）",
+        description="Hermes 对话台账引擎（阶段 2：引擎 + 触发）",
     )
     parser.add_argument(
         "--version", action="version", version="project-ledger {}".format(__version__)
@@ -563,6 +647,37 @@ def build_parser() -> argparse.ArgumentParser:
         "--data-root", help="台账数据目录（默认 {}）".format(store.DEFAULT_ROOT)
     )
     asg.set_defaults(func=cmd_assign)
+
+    hk = subparsers.add_parser(
+        "hook", help="Hermes post_llm_call hook 入口（stdin JSON，stdout 返回 {}）"
+    )
+    hk.add_argument("--session-id", help="直接处理这一条会话（供 detach 子进程使用）")
+    hk.add_argument(
+        "--detach",
+        action="store_true",
+        help="读完 stdin 后立刻返回，后台子进程处理，避免阻塞对话",
+    )
+    hk.add_argument(
+        "--data-root", help="台账数据目录（默认 {}）".format(store.DEFAULT_ROOT)
+    )
+    hk.set_defaults(func=cmd_hook)
+
+    tk = subparsers.add_parser("tick", help="检查空闲超过 N 分钟的会话并刷新摘要")
+    tk.add_argument(
+        "--idle-minutes", type=int, default=trigger.IDLE_MINUTES, help="空闲阈值（默认 10 分钟）"
+    )
+    tk.add_argument("--days", type=int, default=7, help="回看天数（默认 7）")
+    tk.add_argument(
+        "--data-root", help="台账数据目录（默认 {}）".format(store.DEFAULT_ROOT)
+    )
+    tk.set_defaults(func=cmd_tick)
+
+    dl = subparsers.add_parser("daily", help="每日校对：补元数据、短会话兜底")
+    dl.add_argument("--days", type=int, default=7, help="回看天数（默认 7）")
+    dl.add_argument(
+        "--data-root", help="台账数据目录（默认 {}）".format(store.DEFAULT_ROOT)
+    )
+    dl.set_defaults(func=cmd_daily)
     return parser
 
 

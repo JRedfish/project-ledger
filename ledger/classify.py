@@ -43,6 +43,48 @@ SYSTEM_PROMPT = (
 
 _SLUG_CLEAN = re.compile(r"[^a-z0-9]+")
 
+STEADY_SYSTEM_PROMPT = (
+    "你是 Hermes 项目台账的归类助手。你会收到一条会话摘要和若干候选项目。\n"
+    "任务：把这条会话归到现有项目、建议新建项目、放进待归类，或判为短问答。\n"
+    "规则：\n"
+    "1. 只能把现有项目归到候选列表里的 slug，不要编造。\n"
+    "2. 只有现有候选都不合适、且会话有明确任务对象时，才建议 new。\n"
+    "3. 没有明确任务对象、没有后续推进的一两轮问答，判 one_off。\n"
+    "4. 拿不准就 pending；不要硬塞。\n"
+    "5. confidence 是 0 到 1 的小数。\n"
+    "6. 只输出 JSON，不要解释、不要代码块：\n"
+    '{"action":"existing|new|pending|one_off","project":"现有项目 slug 或 null",'
+    '"project_name":"新建项目的中文名（仅 new）","project_slug":"新建项目的英文 slug（仅 new）",'
+    '"confidence":0.9,"reason":"一句话理由"}'
+)
+
+
+class ClassifyError(RuntimeError):
+    """归类输入不完整或模型输出不可用。调用方负责记日志。"""
+
+
+@dataclass
+class ProjectCandidate:
+    slug: str
+    name: str
+    profile: str = ""
+    score: float = 0.0
+    updated_at: str = ""
+
+
+@dataclass
+class ClassificationDecision:
+    session_id: str
+    action: str = "pending"  # existing / new / pending / one_off
+    project: Optional[str] = None
+    project_name: str = ""
+    project_slug: str = ""
+    confidence: float = 0.0
+    reason: str = ""
+    applied: bool = False
+    drift: bool = False
+    message: str = ""
+
 
 @dataclass
 class Member:
@@ -437,6 +479,296 @@ def apply_to_store(
         summary.manual += 1
 
     return summary
+
+
+def _project_profile(slug: str, store_obj: store.Store, limit: int = 900) -> str:
+    project = store_obj.get_project(slug)
+    name = project.name if project else slug
+    readme = store_obj.read_readme(slug) or ""
+    text = re.sub(r"[#*_`>\[\]()]", " ", readme)
+    text = re.sub(r"\s+", " ", text).strip()
+    return "项目名：{}。{}".format(name, text[:limit])
+
+
+def _keyword_tokens(text: str) -> set:
+    tokens = set()
+    for chunk in re.findall(r"[\u4e00-\u9fff]+", text or ""):
+        if len(chunk) == 1:
+            tokens.add(chunk)
+        for index in range(len(chunk) - 1):
+            tokens.add(chunk[index : index + 2])
+    for word in re.findall(r"[A-Za-z0-9]+", text or ""):
+        word = word.lower()
+        if len(word) >= 2:
+            tokens.add(word)
+    return tokens
+
+
+def select_candidates(
+    text: str,
+    projects: Sequence[store.ProjectEntry],
+    store_obj: store.Store,
+    limit: int = 5,
+) -> List[ProjectCandidate]:
+    """按关键词重合粗筛 3–5 个候选项目；没有命中时也保留最近项目。"""
+
+    query = _keyword_tokens(text)
+    scored = []
+    for project in projects:
+        profile = _project_profile(project.slug, store_obj)
+        overlap = len(query & _keyword_tokens(project.name + " " + profile))
+        scored.append(
+            ProjectCandidate(
+                slug=project.slug,
+                name=project.name,
+                profile=profile,
+                score=float(overlap),
+                updated_at=project.updated_at or "",
+            )
+        )
+    scored.sort(key=lambda item: item.slug)
+    scored.sort(key=lambda item: item.updated_at, reverse=True)
+    scored.sort(key=lambda item: item.score, reverse=True)
+    return scored[:limit]
+
+
+def build_steady_prompt(item: SessionInput, candidates: Sequence[ProjectCandidate]) -> str:
+    blocks = []
+    for candidate in candidates:
+        blocks.append(
+            "- slug: {slug}\n  名称: {name}\n  简介: {profile}".format(
+                slug=candidate.slug, name=candidate.name, profile=candidate.profile
+            )
+        )
+    candidate_text = "\n".join(blocks) if blocks else "（当前没有项目，只能 new / pending / one_off）"
+    return (
+        "会话：\n"
+        "id: {id}\n"
+        "标题: {label}\n"
+        "来源: {source}\n"
+        "用户消息数: {count}\n"
+        "摘要: {summary}\n\n"
+        "候选项目：\n{candidates}\n\n"
+        "请判断这条会话的归属，并按约定的 JSON 输出。".format(
+            id=item.session_id,
+            label=item.label,
+            source=item.source,
+            count=item.user_messages,
+            summary=item.summary,
+            candidates=candidate_text,
+        )
+    )
+
+
+_ACTION_ALIASES = {
+    "existing": "existing",
+    "现有项目": "existing",
+    "existing_project": "existing",
+    "new": "new",
+    "新建": "new",
+    "新建项目": "new",
+    "pending": "pending",
+    "待归类": "pending",
+    "one_off": "one_off",
+    "one-off": "one_off",
+    "短问答": "one_off",
+}
+
+
+def parse_decision(
+    payload: Dict, candidates: Sequence[ProjectCandidate], session_id: str = ""
+) -> ClassificationDecision:
+    raw_action = str(payload.get("action") or payload.get("decision") or "").strip().lower()
+    action = _ACTION_ALIASES.get(raw_action, "pending")
+    try:
+        confidence = float(payload.get("confidence") or 0.0)
+    except (TypeError, ValueError):
+        confidence = 0.0
+    confidence = min(max(confidence, 0.0), 1.0)
+    reason = str(payload.get("reason") or "").strip()
+    decision = ClassificationDecision(
+        session_id=session_id,
+        action=action,
+        confidence=confidence,
+        reason=reason,
+    )
+
+    valid = {candidate.slug for candidate in candidates}
+    if action == "existing":
+        slug = str(payload.get("project") or payload.get("project_slug") or "").strip()
+        slug, _ = sanitize_slug(slug, "")
+        if not slug or slug not in valid:
+            decision.action = "pending"
+            decision.reason = "模型给出的现有项目不在候选里：{}".format(
+                slug or payload.get("project") or "（空）"
+            )
+            return decision
+        decision.project = slug
+        decision.project_slug = slug
+        decision.project_name = next(
+            (candidate.name for candidate in candidates if candidate.slug == slug), slug
+        )
+        return decision
+
+    if action == "new":
+        name = str(payload.get("project_name") or payload.get("name") or "").strip()
+        raw_slug = str(payload.get("project_slug") or payload.get("slug") or "").strip()
+        slug, _ = sanitize_slug(raw_slug, "")
+        if not name or not slug:
+            decision.action = "pending"
+            decision.reason = "模型建议新建项目但缺少合法名称或 slug"
+            return decision
+        decision.project_name = name
+        decision.project_slug = slug
+        return decision
+
+    if action not in ("pending", "one_off"):
+        decision.action = "pending"
+    return decision
+
+
+def apply_decision(
+    decision: ClassificationDecision,
+    store_obj: store.Store,
+    meta: db.Session,
+    now: Optional[float] = None,
+) -> ClassificationDecision:
+    """按稳态规则写 sessions.json；手动归属和已有项目归属都受保护。"""
+
+    current = store_obj.get_session(decision.session_id)
+    if current is not None and current.manual:
+        decision.applied = False
+        decision.message = "会话归属是用户手改的，自动分类跳过"
+        return decision
+
+    if decision.action in ("existing", "new") and decision.confidence < CONFIDENCE_THRESHOLD:
+        decision.reason = "置信度 {:.2f} 低于 {:.1f}：{}".format(
+            decision.confidence, CONFIDENCE_THRESHOLD, decision.reason
+        )
+        decision.action = "pending"
+        decision.project = None
+        decision.project_name = ""
+        decision.project_slug = ""
+
+    target = decision.project or decision.project_slug
+    if decision.action in ("existing", "new"):
+        if current is not None and current.bucket == "project" and current.project != target:
+            decision.drift = True
+            decision.message = "主题漂移：当前在 {}，模型建议 {}；只提示，不自动搬".format(
+                current.project, target
+            )
+            return decision
+
+        if decision.action == "new":
+            used = {project.slug for project in store_obj.projects()}
+            slug = _unique_slug(decision.project_slug, used)
+            name = decision.project_name or slug
+            store_obj.upsert_project(slug, name, status="active", tags=[])
+            store_obj.ensure_project_files(slug)
+            decision.project = slug
+            decision.project_slug = slug
+            decision.project_name = name
+        else:
+            project = store_obj.get_project(decision.project or "")
+            if project is None:
+                decision.action = "pending"
+                decision.reason = "现有项目不存在：{}".format(decision.project)
+                decision.project = None
+                decision.project_name = ""
+                decision.project_slug = ""
+            else:
+                decision.project_name = project.name
+
+        if decision.action in ("existing", "new") and decision.project is not None:
+            entry = store.SessionEntry(
+                session_id=decision.session_id,
+                bucket="project",
+                project=decision.project,
+                confidence=decision.confidence,
+                reason=decision.reason,
+                source=meta.source,
+                last_activity_at=store.now_iso(meta.activity_at),
+            )
+            store_obj.upsert_session(entry, now=now)
+            decision.applied = True
+            return decision
+
+    if decision.action == "one_off":
+        if current is not None and current.bucket == "project":
+            decision.drift = True
+            decision.message = "已有项目归属，不自动改成短问答"
+            return decision
+        entry = store.SessionEntry(
+            session_id=decision.session_id,
+            bucket="one_off",
+            confidence=decision.confidence,
+            reason=decision.reason,
+            source=meta.source,
+            last_activity_at=store.now_iso(meta.activity_at),
+        )
+        store_obj.upsert_session(entry, now=now)
+        decision.applied = True
+        return decision
+
+    # pending：已有项目归属的会话不降级
+    if current is not None and current.bucket == "project":
+        decision.message = "已有项目归属，不自动改回待归类"
+        return decision
+    entry = store.SessionEntry(
+        session_id=decision.session_id,
+        bucket="pending",
+        confidence=decision.confidence,
+        reason=decision.reason,
+        source=meta.source,
+        last_activity_at=store.now_iso(meta.activity_at),
+    )
+    store_obj.upsert_session(entry, now=now)
+    decision.applied = True
+    return decision
+
+
+def classify_session(
+    session_id: str,
+    store_obj: Optional[store.Store] = None,
+    client: Optional[summarize.Client] = None,
+    db_path=None,
+    max_tokens: int = MAX_TOKENS,
+) -> ClassificationDecision:
+    """对一条已有摘要的会话做稳态归类，并写入结果。"""
+
+    store_obj = store_obj or store.Store()
+    meta = db.get_session(session_id, db_path=db_path)
+    if meta is None:
+        raise ClassifyError("state.db 里找不到会话：{}".format(session_id))
+    summary = store_obj.read_summary(session_id)
+    if not summary or not summary.get("summary"):
+        raise ClassifyError("会话没有摘要，不能归类：{}".format(session_id))
+
+    item = SessionInput(
+        session_id=session_id,
+        label=meta.label,
+        source=meta.source,
+        user_messages=meta.user_message_count,
+        summary=summary["summary"],
+        activity_iso=store.now_iso(meta.activity_at),
+    )
+    candidates = select_candidates(
+        meta.label + " " + summary["summary"], store_obj.projects(), store_obj
+    )
+    prompt = build_steady_prompt(item, candidates)
+
+    def default_call(text: str, system: Optional[str], budget: int) -> str:
+        return llm.complete(text, system=system, max_tokens=budget)
+
+    call = client or default_call
+    text = call(prompt, STEADY_SYSTEM_PROMPT, max_tokens)
+    payload = llm.extract_json(text) if isinstance(text, str) else text
+    if not isinstance(payload, dict):
+        raise llm.LLMError(
+            "归类结果顶层应该是 JSON 对象，实际是 {}".format(type(payload).__name__)
+        )
+    decision = parse_decision(payload, candidates, session_id=session_id)
+    return apply_decision(decision, store_obj, meta)
 
 
 def cluster(
