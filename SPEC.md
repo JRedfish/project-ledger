@@ -153,7 +153,7 @@
 ## 7. 技术形态
 
 - 统一插件包：`plugin.yaml` + `__init__.py`（`register(ctx)` 注册插件 hook）+ `dashboard/plugin_api.py` + `desktop/plugin.js` + 捆绑 `SKILL.md`。
-- 左侧 pane 在插件 SDK 里会与现有 pane 栈成 tab；阶段 3 开始前先用最小插件验证能否加入原生“会话 / 机器人”tab 条。若不支持，退回到侧栏导航行或可停靠 pane，先改 SPEC 再实现。
+- 左侧 pane 在插件 SDK 里会与现有 pane 栈成 tab；阶段 3 前置验证（2026-12-17）已通过：最小插件用 `area: 'panes'`、`placement: 'left'`、`dock: { pane: 'sessions', pos: 'center' }` 可加入原生“会话 / 机器人”tab 条，显示为第三个 tab「项目」，点击后渲染面板内容。机制与内置 hermes-bots 的 pane 注册相同；侧栏导航行 / 可停靠 pane 的回退方案不需要。
 - 引擎写成独立 Python 包 + 命令行，阶段 1 不依赖界面就能跑。
 - 模型调用统一走 `ledger/llm.py` 的 `complete(prompt)`：命令行和 shell hook 都是独立进程，拿不到 `ctx`，从 `config.yaml` 的 `model` 段解析 provider / `base_url` / `api_mode`，密钥取 `key_env` 指向的环境变量或 `$HERMES_HOME/.env`；插件界面里发起的调用可换成 `ctx.llm.complete()`，只改这一个文件。不内置 API key。
 - `plugin.yaml` 写 `requires_hermes`，锁定最低版本（当前开发版本 v0.22.5）。
@@ -180,7 +180,7 @@
 | 0.5 | 可点击的 `mockup.html`（假数据） | 确认四件事：项目面板位置与宽度、项目页字段顺序、右键菜单项、展开层级 | 完成 |
 | 1 | 引擎 CLI：`ingest --days 7 --dry-run`、`list`、`show` | 生成 5–10 个项目页；抽查 10 条分类错 ≤ 2；手改不被覆盖 | 完成（已验收；tag `v0.1`） |
 | 2 | 自动触发 + 每日校对 | 在隔离 profile 中聊 3 轮出摘要，聊 8 轮会更新；重启不丢 | 完成（隔离 profile：hook 实测、项目页自动刷新、cron 调度） |
-| 3 | 桌面面板 + 右键 + 项目页 | 在测试 profile 验证；右键 1 秒内出卡片；改文件面板同步 | 未开始 |
+| 3 | 桌面面板 + 右键 + 项目页 | 在测试 profile 验证；右键 1 秒内出卡片；改文件面板同步 | 未开始（前置验证通过：插件 pane 可加入「会话 / 机器人」tab 条，2026-12-17） |
 | 4 | 打包、README、自检、GitHub + 主 profile 受控上线验收 | 空白环境按 README 装一遍能跑；主 profile 备份后启用，一次性会话验收，失败可回滚 | 未开始 |
 
 阶段 1 结束就是 v0.1，命令行可用；阶段 3 结束才是完整界面。
@@ -220,6 +220,7 @@
 - 2026-12-17：v0.2 阶段计划调整。阶段 2 核心已在隔离 profile 实测通过；主 profile 验收后移到阶段 4 打包后的受控上线验收；§9 增加状态列和「验收环境划分」；补齐阶段 2 剩余项（`tick` / `daily` 调度、项目页自动刷新）；新增 §13「版本管理」。
 - 2026-12-17：阶段 2 项目页自动刷新接入 `trigger`：摘要刷新或归类变化后重算目标项目 `README.md`，不覆盖 `notes.md`，失败只写日志。145 个测试通过；阶段 2 剩余 `tick` / `daily` 调度。
 - 2026-12-17：阶段 2 收尾。在测试 profile 用 Hermes 官方 cron（`--no-agent --script`）创建两个任务：`project-ledger tick`（`*/5 * * * *`，`ledger tick --idle-minutes 10 --quiet`）与 `project-ledger daily`（`0 3 * * *`，`ledger daily --quiet`）；`tick` 自动触发成功、`daily` 手动触发成功。阶段 2 在隔离 profile 完成；主 profile 仍未安装。
+- 2026-12-17：阶段 3 前置验证通过。最小插件 `ledger-probe`（`desktop/plugin.js` 形态）在隔离沙箱（Playwright 启开发版 Electron、临时 `HERMES_HOME`、独立 user-data、mock 模型后端、经典 shell）加载后，原生侧栏 tab 条由「会话 | 机器人」变为「会话 | 机器人 | 项目」，点击「项目」可显示插件面板，无加载报错。阶段 3 按原方案（新增 tab）实现。
 
 ## 13. 版本管理
 
