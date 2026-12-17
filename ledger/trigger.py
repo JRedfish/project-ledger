@@ -17,7 +17,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 
-from ledger import classify, db, store, summarize
+from . import classify, db, store, summarize
 
 FIRST_SUMMARY_AT = 3
 REFRESH_EVERY = 5

@@ -18,7 +18,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence, Tuple
 
-from ledger import db, llm, store, summarize
+from . import db, llm, store, summarize
 
 #: 置信度门槛：低于它进「待归类」，不自动归位（SPEC 第 4 节）。
 CONFIDENCE_THRESHOLD = 0.8

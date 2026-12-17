@@ -25,7 +25,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence, Tuple, Union
 
-from ledger import db, llm, store
+from . import db, llm, store
 
 #: 单次请求的正文字符上限，超过就分块。约 1.3 万 token，相对上下文有充足余量。
 CHUNK_CHARS = 20000

@@ -123,9 +123,10 @@
 
 ## 5. 触发与运行
 
-- 每轮对话后由 shell hook（`post_llm_call`）计数；到第 3 轮生成，之后每 5 轮或空闲 10 分钟刷新。
+- 每轮对话后由插件 hook（`post_llm_call`）计数；到第 3 轮生成，之后每 5 轮或空闲 10 分钟刷新。
 - 触发状态不新增文件：用 `summaries/<session_id>.json` 的 `user_messages_covered` 与 `updated_at`、以及 `sessions.json` 是否已有条目判断。
-- shell hook 调 `python3 -m ledger.cli hook --detach`：父进程读完 stdin 立刻返回 `{}`，子进程在后台跑摘要/归类；任何异常只写 `logs/ledger.log`，不冒到对话循环。
+- 插件入口 `__init__.py` 的 `register(ctx)` 注册 `post_llm_call`；回调只把 `session_id` 交给后台线程，后台调用 `ledger.trigger.handle_hook_payload`。**不要求用户手改 `config.yaml` 的 `hooks:` 块**；安装并启用插件后由 Hermes 自动加载。
+- `hooks/project-ledger-hook.py` 与 `ledger.cli hook --detach` 保留为开发/无插件时的备用入口；两者最终都调用同一套 `trigger`。
 - `ledger tick --idle-minutes 10` 负责空闲刷新；`ledger daily` 负责每日校对；两者都可由 Hermes cron 调度。
 - 每天一次定时校对（默认凌晨 3 点）：去重、补更新时间、修正状态；执行第 4 节的短会话兜底规则。
 - 加文件锁，防止两个触发同时跑。
@@ -151,7 +152,7 @@
 
 ## 7. 技术形态
 
-- 统一插件包：`plugin.yaml` + `dashboard/plugin_api.py` + `desktop/plugin.js` + 捆绑 `SKILL.md`。
+- 统一插件包：`plugin.yaml` + `__init__.py`（`register(ctx)` 注册插件 hook）+ `dashboard/plugin_api.py` + `desktop/plugin.js` + 捆绑 `SKILL.md`。
 - 左侧 pane 在插件 SDK 里会与现有 pane 栈成 tab；阶段 3 开始前先用最小插件验证能否加入原生“会话 / 机器人”tab 条。若不支持，退回到侧栏导航行或可停靠 pane，先改 SPEC 再实现。
 - 引擎写成独立 Python 包 + 命令行，阶段 1 不依赖界面就能跑。
 - 模型调用统一走 `ledger/llm.py` 的 `complete(prompt)`：命令行和 shell hook 都是独立进程，拿不到 `ctx`，从 `config.yaml` 的 `model` 段解析 provider / `base_url` / `api_mode`，密钥取 `key_env` 指向的环境变量或 `$HERMES_HOME/.env`；插件界面里发起的调用可换成 `ctx.llm.complete()`，只改这一个文件。不内置 API key。
@@ -173,14 +174,14 @@
 
 ## 9. 阶段计划
 
-| 阶段 | 产出 | 验收 |
-|---|---|---|
-| 0 | `SPEC.md` + 目录骨架 + 首次 git 提交 | 字段和命名定稿 |
-| 0.5 | 可点击的 `mockup.html`（假数据） | 确认四件事：项目面板位置与宽度、项目页字段顺序、右键菜单项、展开层级 |
-| 1 | 引擎 CLI：`ingest --days 7 --dry-run`、`list`、`show` | 生成 5–10 个项目页；抽查 10 条分类错 ≤ 2；手改不被覆盖 |
-| 2 | 自动触发 + 每日校对 | 聊 3 轮出摘要，聊 8 轮会更新；重启不丢 |
-| 3 | 桌面面板 + 右键 + 项目页 | 右键 1 秒内出卡片；改文件面板同步 |
-| 4 | 打包、README、自检、GitHub | 空白环境按 README 装一遍能跑 |
+| 阶段  | 产出                                               | 验收                                 |
+| --- | ------------------------------------------------ | ---------------------------------- |
+| 0   | `SPEC.md` + 目录骨架 + 首次 git 提交                     | 字段和命名定稿                            |
+| 0.5 | 可点击的 `mockup.html`（假数据）                          | 确认四件事：项目面板位置与宽度、项目页字段顺序、右键菜单项、展开层级 |
+| 1   | 引擎 CLI：`ingest --days 7 --dry-run`、`list`、`show` | 生成 5–10 个项目页；抽查 10 条分类错 ≤ 2；手改不被覆盖 |
+| 2   | 自动触发 + 每日校对                                      | 聊 3 轮出摘要，聊 8 轮会更新；重启不丢             |
+| 3   | 桌面面板 + 右键 + 项目页                                  | 右键 1 秒内出卡片；改文件面板同步                 |
+| 4   | 打包、README、自检、GitHub                              | 空白环境按 README 装一遍能跑                 |
 
 阶段 1 结束就是 v0.1，命令行可用；阶段 3 结束才是完整界面。
 
@@ -205,3 +206,4 @@
 - 2026-11-10：v0.1 草案。回填范围从 2 天改为 7 天；“零散”先改名“一次性问答”，后改为“短问答”；分类依据从标题关键词改为会话摘要；新增阶段 0.5 交互原型。补充会话级右键菜单、拖动改归属、移动前确认与撤销；“短问答”放在“待归类”下方，默认展开；补短会话兜底规则（≤2 条用户消息且无明确任务对象，日校对时归“短问答”）。明确只做加法：原生侧栏完整保留，项目面板改为右侧新增 pane，原型改为两列。再改为原生侧栏顶部“会话 / 机器人”右侧的新增 tab，点击展开；不再常驻第二列。按原生源码 token 对齐视觉：28px tab 条、2px 主色下划线、0.64rem/0.16em 分组标题、26px 行高、13px 标签、11px 计数、原生 codicon。项目面板顶部补“新建会话”和“搜索会话”。
 - 2026-11-16：阶段 1 开工。新增 §2「数据事实（实测）」：时间戳为 REAL Unix 秒、严格闭区间窗口、来源清单含 `gui`、用户消息计数口径、空会话处理；更正交接单「约 14 条」的基准为 21 条（交接单当时实际是 10 条用户会话，14 是含 cron 的总数）。§3 会话摘要上限由 200 字放宽到 240 字（模型实测稳定落在 220 左右）。§7 模型调用改为 `ledger/llm.py` 统一入口（子进程读 `config.yaml`，插件内可换 `ctx.llm`）。
 - 2026-12-09：阶段 2 开工。§4 补稳态归类实现口径：候选按项目名 + README 二元组重合度取前 3–5 个；模型输出四出口 + 置信度；已有项目归属只记 drift 不自动搬；手动归属跳过。§5 补触发状态不新增文件、shell hook `hook --detach` 不阻塞对话、`tick` / `daily` 两个定时命令。
+- 2026-12-09：修正阶段 2 接入方式。触发改由插件 `__init__.py` 的 `register(ctx)` 注册 `post_llm_call` hook，随 `hermes plugins install/enable` 自动加载；不再要求用户手改 `config.yaml` 的 `hooks:` 块。`hooks/project-ledger-hook.py` 降级为开发/无插件备用入口。

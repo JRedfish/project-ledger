@@ -16,10 +16,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Optional, Sequence
 
-from ledger import __version__
-
-# 引擎模块。dry-run / plan 只读；写盘要走 store 的原子写。
-from ledger import classify, db, llm, store, summarize, trigger
+from . import __version__
+from . import classify, db, llm, store, summarize, trigger
 
 # 列定义：(表头, 宽度, 对齐)。宽度按终端显示列计算，中文算 2 列。
 _COLUMNS = (

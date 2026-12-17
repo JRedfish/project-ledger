@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Optional, Union
 
-from ledger import db
+from . import db
 
 #: 从 config.yaml 的 model 段里读这五个键。
 REQUIRED_KEYS = ("default", "provider", "base_url", "api_mode", "key_env")
