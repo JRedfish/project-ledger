@@ -537,6 +537,8 @@ def cmd_tick(args: argparse.Namespace) -> int:
         idle_minutes=args.idle_minutes,
         days=args.days,
     )
+    if getattr(args, "quiet", False):
+        return 0
     print("project-ledger {} · tick（空闲刷新）".format(__version__))
     print("处理 {} 条空闲会话；数据目录：{}".format(len(results), store_obj.root))
     for item in results:
@@ -547,13 +549,14 @@ def cmd_tick(args: argparse.Namespace) -> int:
 def cmd_daily(args: argparse.Namespace) -> int:
     store_obj = store.Store(args.data_root) if args.data_root else store.Store()
     result = trigger.daily_reconcile(store_obj=store_obj, days=args.days)
-    print("project-ledger {} · daily（每日校对）".format(__version__))
-    print(
-        "扫描 {} 条，补元数据 {} 条，短问答 {} 条，待归类 {} 条，错误 {} 条。".format(
-            result.scanned, result.touched, result.one_off, result.pending, result.errors
+    if not getattr(args, "quiet", False):
+        print("project-ledger {} · daily（每日校对）".format(__version__))
+        print(
+            "扫描 {} 条，补元数据 {} 条，短问答 {} 条，待归类 {} 条，错误 {} 条。".format(
+                result.scanned, result.touched, result.one_off, result.pending, result.errors
+            )
         )
-    )
-    print("数据目录：{}".format(store_obj.root))
+        print("数据目录：{}".format(store_obj.root))
     return 0 if result.errors == 0 else 1
 
 
@@ -665,6 +668,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--idle-minutes", type=int, default=trigger.IDLE_MINUTES, help="空闲阈值（默认 10 分钟）"
     )
     tk.add_argument("--days", type=int, default=7, help="回看天数（默认 7）")
+    tk.add_argument("--quiet", action="store_true", help="无输出，供 Hermes cron 使用")
     tk.add_argument(
         "--data-root", help="台账数据目录（默认 {}）".format(store.DEFAULT_ROOT)
     )
@@ -672,6 +676,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     dl = subparsers.add_parser("daily", help="每日校对：补元数据、短会话兜底")
     dl.add_argument("--days", type=int, default=7, help="回看天数（默认 7）")
+    dl.add_argument("--quiet", action="store_true", help="无输出，供 Hermes cron 使用")
     dl.add_argument(
         "--data-root", help="台账数据目录（默认 {}）".format(store.DEFAULT_ROOT)
     )
