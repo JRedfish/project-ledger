@@ -7,9 +7,11 @@
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from ledger import store
 
@@ -22,6 +24,20 @@ class StoreTestCase(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         self.root = Path(self._tmp.name) / "HermesProjects"
         self.store = store.Store(self.root).ensure()
+
+
+class RootOverrideTest(unittest.TestCase):
+    def test_env_var_overrides_default_data_root(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {store.DEFAULT_ROOT_ENV: tmp}):
+                self.assertEqual(store.default_root(), Path(tmp))
+                self.assertEqual(store.Store().root, Path(tmp))
+
+    def test_explicit_root_beats_env_var(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            explicit = Path(tmp) / "other"
+            with mock.patch.dict(os.environ, {store.DEFAULT_ROOT_ENV: str(Path(tmp) / "env")}):
+                self.assertEqual(store.Store(explicit).root, explicit)
 
 
 class EnsureTest(StoreTestCase):

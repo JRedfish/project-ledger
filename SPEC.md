@@ -24,7 +24,7 @@
 
 ## 2. 数据结构
 
-默认根目录：`~/HermesProjects/`（可配置）
+默认根目录：`~/HermesProjects/`（可配置；CLI 用 `--data-root`，插件/隔离环境可用环境变量 `PROJECT_LEDGER_DATA_ROOT` 覆盖）
 
 ```
 ~/HermesProjects/

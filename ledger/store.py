@@ -52,7 +52,15 @@ try:  # macOS / Linux 有；Windows 没有，锁会退化为无锁并写日志
 except ImportError:  # pragma: no cover - 只在 Windows 上走到
     fcntl = None  # type: ignore[assignment]
 
+DEFAULT_ROOT_ENV = "PROJECT_LEDGER_DATA_ROOT"
 DEFAULT_ROOT = Path("~/HermesProjects").expanduser()
+
+
+def default_root() -> Path:
+    """台账数据目录：默认 ~/HermesProjects；测试/隔离环境可用环境变量覆盖。"""
+
+    override = os.environ.get(DEFAULT_ROOT_ENV)
+    return Path(override).expanduser() if override else Path("~/HermesProjects").expanduser()
 
 SCHEMA_VERSION = 1
 
@@ -205,8 +213,8 @@ class SessionEntry:
 class Store:
     """``~/HermesProjects/`` 的读写入口。所有写操作都走原子写。"""
 
-    def __init__(self, root: Union[str, Path] = DEFAULT_ROOT) -> None:
-        self.root = Path(root).expanduser()
+    def __init__(self, root: Optional[Union[str, Path]] = None) -> None:
+        self.root = Path(root).expanduser() if root is not None else default_root()
         self.index_path = self.root / "index.json"
         self.sessions_path = self.root / "sessions.json"
         self.summaries_dir = self.root / "summaries"
