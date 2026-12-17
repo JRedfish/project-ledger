@@ -51,9 +51,17 @@ class StateDBError(RuntimeError):
 def hermes_home() -> Path:
     """Hermes 的用户数据目录。
 
-    顺序：``HERMES_HOME`` 环境变量 → 平台默认。读环境变量是为了跟着用户的
+    顺序：Hermes 运行时 profile 覆盖（多路复用 gateway 的 contextvar）→
+    ``HERMES_HOME`` 环境变量 → 平台默认。读环境变量是为了跟着用户的
     实际安装走（桌面版、Docker 挂载、把数据目录搬到外置盘都会设它）。
     """
+
+    try:
+        from hermes_constants import get_hermes_home
+
+        return Path(get_hermes_home()).expanduser()
+    except Exception:
+        pass
 
     override = os.environ.get(HERMES_HOME_ENV)
     if override:

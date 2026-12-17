@@ -10,6 +10,7 @@ import os
 import sqlite3
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -196,6 +197,14 @@ class HermesHomeTest(unittest.TestCase):
             # 不传 db_path 时，list_sessions 应该读到这个库
             ids = [row.id for row in db.list_sessions(days=7, now=NOW)]
             self.assertIn("s-recent-local", ids)
+
+    def test_runtime_home_override_wins_over_env_var(self):
+        fake = types.ModuleType("hermes_constants")
+        fake.get_hermes_home = lambda: self.home
+        with mock.patch.dict(sys.modules, {"hermes_constants": fake}), mock.patch.dict(
+            os.environ, {"HERMES_HOME": str(self.home / "nope")}
+        ):
+            self.assertEqual(db.hermes_home(), self.home)
 
     def test_tilde_in_env_var_is_expanded(self):
         with mock.patch.dict(os.environ, {"HERMES_HOME": "~/somewhere"}):
