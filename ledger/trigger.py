@@ -38,6 +38,7 @@ class TurnResult:
     session_id: str
     summary: str = "skipped"  # skipped / generated / failed
     classification: str = "skipped"  # skipped / applied / drift / manual / failed
+    page: str = "skipped"  # skipped / generated / failed
     decision: Optional[classify.ClassificationDecision] = None
     message: str = ""
 
@@ -75,6 +76,34 @@ def _summary_text(store_obj: store.Store, session_id: str) -> str:
     return str(summary.get("summary") or "")
 
 
+def refresh_project_page(
+    slug: str,
+    store_obj: store.Store,
+    db_path=None,
+    now: Optional[float] = None,
+    client: Optional[summarize.Client] = None,
+    force: bool = False,
+) -> str:
+    """项目页过期或缺失时重新生成；失败只写日志，不影响摘要/归类。"""
+
+    try:
+        status = summarize.page_status(slug, store_obj)
+        if not force and not status.needs_refresh:
+            return "skipped"
+        page = summarize.build_project_page(
+            slug,
+            store_obj=store_obj,
+            client=client,
+            db_path=db_path,
+            now=now,
+        )
+        store_obj.write_readme(slug, summarize.render_project_readme(page))
+        return "generated"
+    except Exception as exc:
+        store_obj.append_log("项目页刷新失败 {}：{}".format(slug, exc))
+        return "failed"
+
+
 def _process_session(
     session_id: str,
     store_obj: store.Store,
@@ -82,6 +111,7 @@ def _process_session(
     now: Optional[float] = None,
     summary_client: Optional[summarize.Client] = None,
     classify_client: Optional[summarize.Client] = None,
+    page_client: Optional[summarize.Client] = None,
     force_summary: bool = False,
 ) -> TurnResult:
     """在已持有文件锁的前提下处理一条会话。"""
@@ -138,6 +168,23 @@ def _process_session(
             result.message = "归类失败：{}".format(exc)
             store_obj.append_log("归类失败 {}：{}".format(session_id, exc))
 
+    project_slug = None
+    if result.decision and result.decision.applied and result.decision.project:
+        project_slug = result.decision.project
+    else:
+        entry = store_obj.get_session(session_id)
+        if entry is not None and entry.bucket == "project":
+            project_slug = entry.project
+    if project_slug and (result.summary == "generated" or (result.decision and result.decision.applied)):
+        result.page = refresh_project_page(
+            project_slug,
+            store_obj,
+            db_path=db_path,
+            now=now,
+            client=page_client,
+            force=result.summary == "generated",
+        )
+
     return result
 
 
@@ -148,6 +195,7 @@ def on_turn(
     now: Optional[float] = None,
     summary_client: Optional[summarize.Client] = None,
     classify_client: Optional[summarize.Client] = None,
+    page_client: Optional[summarize.Client] = None,
     lock_timeout: float = 0.5,
 ) -> TurnResult:
     """一次 post_llm_call 后的处理；拿不到锁或失败都只记录，不抛出。"""
@@ -163,6 +211,7 @@ def on_turn(
                 now=now,
                 summary_client=summary_client,
                 classify_client=classify_client,
+                page_client=page_client,
             )
     except store.LockBusy as exc:
         store_obj.append_log("触发跳过 {}：{}".format(session_id, exc))
@@ -179,6 +228,7 @@ def tick_idle(
     idle_minutes: int = IDLE_MINUTES,
     summary_client: Optional[summarize.Client] = None,
     classify_client: Optional[summarize.Client] = None,
+    page_client: Optional[summarize.Client] = None,
     days: int = 7,
 ) -> List[TurnResult]:
     """检查空闲超过 N 分钟、且有未覆盖消息的会话，刷新摘要。"""
@@ -216,6 +266,7 @@ def tick_idle(
                             now=now,
                             summary_client=summary_client,
                             classify_client=classify_client,
+                            page_client=page_client,
                             force_summary=True,
                         )
                     )
@@ -319,6 +370,7 @@ def handle_hook_payload(
     now: Optional[float] = None,
     summary_client: Optional[summarize.Client] = None,
     classify_client: Optional[summarize.Client] = None,
+    page_client: Optional[summarize.Client] = None,
 ) -> Dict:
     """处理 Hermes shell hook 的 stdin JSON；永远返回可序列化的空对象。"""
 
@@ -339,6 +391,7 @@ def handle_hook_payload(
             now=now,
             summary_client=summary_client,
             classify_client=classify_client,
+            page_client=page_client,
         )
     except Exception:
         pass

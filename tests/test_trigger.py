@@ -80,6 +80,7 @@ class RoutedClient:
     def __init__(self) -> None:
         self.summary_calls = 0
         self.classify_calls = 0
+        self.page_calls = 0
         self.classify_payload = {
             "action": "existing",
             "project": "beijing-training-housing",
@@ -91,6 +92,17 @@ class RoutedClient:
         if system == classify.STEADY_SYSTEM_PROMPT:
             self.classify_calls += 1
             return json.dumps(self.classify_payload, ensure_ascii=False)
+        if system == summarize.PROJECT_SYSTEM_PROMPT:
+            self.page_calls += 1
+            return json.dumps(
+                {
+                    "latest_progress": "11-16 对比酒店选项，尚未定。",
+                    "current_stage": "比选中",
+                    "decisions": ["11-16 开始对比酒店"],
+                    "next_steps": ["等确认最终选项"],
+                },
+                ensure_ascii=False,
+            )
         self.summary_calls += 1
         return "会话摘要第{}次。".format(self.summary_calls)
 
@@ -115,7 +127,7 @@ class TriggerTest(unittest.TestCase):
             now=NOW,
             summary_client=self.client,
             classify_client=self.client,
-            **kwargs,
+            page_client=self.client,
         )
 
     def test_before_third_user_message_nothing_runs(self):
@@ -135,6 +147,18 @@ class TriggerTest(unittest.TestCase):
         self.assertEqual(self.store.get_session("s1").project, "beijing-training-housing")
         self.assertEqual(self.client.summary_calls, 1)
         self.assertEqual(self.client.classify_calls, 1)
+
+    def test_third_turn_auto_refreshes_project_page(self):
+        build_db(self.db_path, 3)
+        notes_path = self.store.notes_path("beijing-training-housing")
+        notes_path.write_text("手写笔记，不要覆盖", encoding="utf-8")
+        result = self.run_turn()
+        self.assertEqual(result.summary, "generated")
+        self.assertEqual(self.client.page_calls, 1)
+        readme = self.store.read_readme("beijing-training-housing") or ""
+        self.assertIn("## 最新进展", readme)
+        self.assertIn("11-16 对比酒店选项", readme)
+        self.assertEqual(notes_path.read_text(encoding="utf-8"), "手写笔记，不要覆盖")
 
     def test_eighth_user_message_refreshes_summary(self):
         build_db(self.db_path, 3)
@@ -156,10 +180,12 @@ class TriggerTest(unittest.TestCase):
             now=NOW,
             summary_client=self.client,
             classify_client=self.client,
+            page_client=self.client,
         )
         self.assertEqual(result.summary, "skipped")
         self.assertEqual(self.client.summary_calls, 1)
         self.assertEqual(self.client.classify_calls, 1)
+        self.assertEqual(self.client.page_calls, 1)
 
     def test_existing_summary_without_assignment_is_classified(self):
         build_db(self.db_path, 3)
@@ -183,6 +209,7 @@ class TriggerTest(unittest.TestCase):
             idle_minutes=10,
             summary_client=self.client,
             classify_client=self.client,
+            page_client=self.client,
         )
         self.assertEqual(len(results), 1)
         self.assertEqual(self.store.read_summary("s1")["user_messages_covered"], 4)
@@ -197,6 +224,7 @@ class TriggerTest(unittest.TestCase):
             now=NOW,
             summary_client=self.client,
             classify_client=self.client,
+            page_client=self.client,
         )
         self.assertIsNotNone(self.store.read_summary("s1"))
 
