@@ -10,6 +10,7 @@
   - 左侧全局导航新增「项目」入口（插件 SIDEBAR_NAV_AREA）；点开是一整页（ROUTES_AREA）。
   - 项目页 = 左 286px 项目树（旧 mockup 的交互全部保留）+ 右项目详情页。
   - 「对话」是 Hermes 原生的新版界面（简化复刻，未改动）。
+  - 项目页里点会话：留在项目页，右栏显示这条会话的对话（与「对话」页镜像，同一份假数据）。
   - 全是假数据；不读 state.db。控制条可切深/浅色、拖项目树宽度。
 -->
 <style>
@@ -536,6 +537,15 @@
   .detail-col{ flex:1; min-width:0; background:var(--bg-panel); border:1px solid var(--line); border-radius:12px; display:flex; flex-direction:column; overflow:hidden; }
   .detail-col .page{ flex:1; }
   .ctrl{ max-width:1220px; }
+
+  /* ===== 镜像对话（项目页 / 对话页共用） ===== */
+  .chat-head .top-row{ display:flex; align-items:center; gap:8px; margin-bottom:4px; }
+  .top-link{ margin-left:auto; border:0; background:transparent; color:var(--accent); font-size:10.5px; cursor:pointer; padding:0; }
+  .top-link:hover{ text-decoration:underline; }
+  .mirror-note{ font-size:10.5px; color:var(--muted); }
+  .composer .composer-input{ flex:1; min-width:0; border:0; outline:none; background:transparent; color:var(--txt); font-size:12.5px; font-family:inherit; }
+  .composer .composer-input::placeholder{ color:var(--muted); }
+  .composer .send{ display:grid; place-items:center; }
 </style>
 </head>
 <body>
@@ -839,7 +849,7 @@ const DEFAULT_CHAT = [
   { role: 'assistant', text: '这里会显示真实对话；原型阶段只放占位内容。' }
 ];
 
-const DEFAULTS = { view: 'dialog', session: null, project: 'beijing', width: 286 };
+const DEFAULTS = { view: 'dialog', session: null, project: 'beijing', ledgerDetail: 'project', ledgerSession: null, width: 286 };
 let state = { ...DEFAULTS, expanded: new Set(['__projects', '__loose', '__oneoff']) };
 
 let toastEl = null;
@@ -879,7 +889,7 @@ function projectRow(p) {
       <span class="ptime">${p.updated}</span>
     </div>
     ${open ? `<div class="sub">${p.sessions.map(s => `
-      <div class="sess ${state.session === s.id && state.view === 'chat' ? 'active' : ''}"
+      <div class="sess ${state.ledgerDetail === 'session' && state.ledgerSession === s.id && state.view === 'ledger' ? 'active' : ''}"
            data-open-session="${s.id}" data-session-row draggable="true"
            title="右键：改归属 / 重命名；也可以拖到别的项目">
         <span class="sname">${s.title}</span>
@@ -898,7 +908,7 @@ function looseGroup() {
       <span class="chev"><i class="codicon ${open ? 'codicon-chevron-down' : 'codicon-chevron-right'}"></i></span>
     </div>
     ${open ? DATA.loose.map(s => `
-      <div class="sess loose ${state.session === s.id && state.view === 'chat' ? 'active' : ''}"
+      <div class="sess loose ${state.ledgerDetail === 'session' && state.ledgerSession === s.id && state.view === 'ledger' ? 'active' : ''}"
            data-open-session="${s.id}" data-session-row draggable="true"
            title="右键：改归属 / 重命名；也可以拖到项目上">
         <span class="lead"></span>
@@ -920,7 +930,7 @@ function oneoffGroup() {
       <span class="chev"><i class="codicon ${open ? 'codicon-chevron-down' : 'codicon-chevron-right'}"></i></span>
     </div>
     ${open ? DATA.oneoff.map(s => `
-      <div class="sess loose oneoff-row ${state.session === s.id && state.view === 'chat' ? 'active' : ''}"
+      <div class="sess loose oneoff-row ${state.ledgerDetail === 'session' && state.ledgerSession === s.id && state.view === 'ledger' ? 'active' : ''}"
            data-open-session="${s.id}" data-session-row draggable="true"
            title="右键：改归属 / 重命名；也可以拖到项目上">
         <span class="lead"></span>
@@ -934,7 +944,7 @@ function nativeGroups() {
   return DATA.native.map(g => `
     <div class="ngroup">${g.label}</div>
     ${g.items.map(s => `
-      <div class="sess native-row ${state.session === s.id && state.view === 'chat' ? 'active' : ''}"
+      <div class="sess native-row ${state.ledgerDetail === 'session' && state.ledgerSession === s.id && state.view === 'ledger' ? 'active' : ''}"
            data-native-row data-open-session="${s.id}">
         <span class="sname">${s.title}</span>
         ${s.source ? `<span class="src">${s.source}</span>` : ''}
@@ -943,7 +953,23 @@ function nativeGroups() {
   `).join('');
 }
 
-/* ---------- 对话 ---------- */
+/* ---------- 对话（对话页 & 项目页共用同一份 DATA.chats，天然镜像） ---------- */
+function chatMessagesHTML(messages) {
+  return messages.map(m => `
+    <div class="msg ${m.role}">
+      <div class="avatar">${m.role === 'user' ? '你' : 'H'}</div>
+      <div class="bubble">${m.text}</div>
+    </div>`).join('');
+}
+
+function composerHTML(sessionId, placeholder) {
+  return `
+    <div class="composer">
+      <input class="composer-input" data-composer-session="${sessionId}" placeholder="${placeholder}" autocomplete="off">
+      <button class="send" data-send-session="${sessionId}" aria-label="发送" title="原型：发出去写进同一条会话"><i class="codicon codicon-send"></i></button>
+    </div>`;
+}
+
 function chatHTML(found) {
   const { session, project } = found;
   const messages = DATA.chats[session.id] || DEFAULT_CHAT;
@@ -959,26 +985,52 @@ function chatHTML(found) {
   const chip = project
     ? `<button class="summary-chip" data-open-project="${project.id}">本会话摘要已更新 · 3 条结论 · 查看项目页 →</button>`
     : `<button class="summary-chip" data-action="pending">聊到第 3 轮后自动判断归属 · 了解规则 →</button>`;
-
   return `
     <div class="chat-head">
       <div class="crumb">${crumb}</div>
       <div class="chat-title">${session.title}</div>
-      <div class="chat-meta">${pill}<span>摘要 11-10 21:40</span><span>·</span><span>6 个来回</span></div>
+      <div class="chat-meta">${pill}<span>摘要 11-10 21:40</span><span>·</span><span>${messages.length} 条消息</span></div>
     </div>
-    <div class="messages">
+    <div class="messages" data-messages-for="${session.id}">
       ${chip}
-      ${messages.map(m => `
-        <div class="msg ${m.role}">
-          <div class="avatar">${m.role === 'user' ? '你' : 'H'}</div>
-          <div class="bubble">${m.text}</div>
-        </div>`).join('')}
+      ${chatMessagesHTML(messages)}
     </div>
-    <div class="composer">
-      <span>继续这个项目…</span>
-      <button class="send" data-action="send" aria-label="发送"><i class="codicon codicon-send"></i></button>
-    </div>
+    ${composerHTML(session.id, '继续这个项目…')}
   `;
+}
+
+/* 项目页里的会话对话：同一 session id / 同一 DATA.chats，和「对话」页镜像 */
+function sessionChatHTML(found) {
+  const { session, project } = found;
+  const messages = DATA.chats[session.id] || DEFAULT_CHAT;
+  const isOneoff = DATA.oneoff.some(x => x.id === session.id);
+  const pill = project
+    ? `<span class="pill ok">已归位 · 0.92</span>`
+    : isOneoff ? `<span class="pill">短问答</span>` : `<span class="pill warn">待归类</span>`;
+  return `
+    <div class="chat-head">
+      <div class="top-row">
+        <button class="back" data-action="back-to-page">← 返回项目页</button>
+        <button class="top-link" data-switch-dialog="${session.id}">在「对话」中打开 ↗</button>
+      </div>
+      <div class="chat-title">${session.title}</div>
+      <div class="chat-meta">${pill}<span class="mirror-note">同一条会话 · 与「对话」页镜像</span><span>·</span><span>${project ? project.name : (isOneoff ? '短问答' : '待归类')}</span></div>
+    </div>
+    <div class="messages" data-messages-for="${session.id}">
+      ${chatMessagesHTML(messages)}
+    </div>
+    ${composerHTML(session.id, '在这里继续对话…（和「对话」页同一条会话）')}
+  `;
+}
+
+function sendMessage(sessionId, inputEl) {
+  const text = (inputEl && inputEl.value ? inputEl.value : '').trim();
+  if (!text) return;
+  if (!DATA.chats[sessionId]) DATA.chats[sessionId] = DEFAULT_CHAT.map(m => ({ ...m }));
+  DATA.chats[sessionId].push({ role: 'user', text });
+  DATA.chats[sessionId].push({ role: 'assistant', text: '（原型）收到「' + text + '」——写进同一条会话；「对话」页和「项目」页看到的是同一份记录。' });
+  render();
+  document.querySelectorAll(`[data-messages-for="${sessionId}"]`).forEach(el => { el.scrollTop = el.scrollHeight; });
 }
 
 /* ---------- 项目页 ---------- */
@@ -1080,9 +1132,10 @@ function render() {
   const pc = $('#projectCount');
   if (pc) pc.textContent = DATA.projects.length;
 
-  // 项目页（整页右栏）
+  // 项目页（整页右栏）：项目详情 or 选中会话的镜像对话
   const p = state.project ? findProject(state.project) : null;
-  $('#main').innerHTML = p ? pageHTML(p) : '';
+  const lFound = (state.ledgerDetail === 'session' && state.ledgerSession) ? findSession(state.ledgerSession) : null;
+  $('#main').innerHTML = lFound ? sessionChatHTML(lFound) : (p ? pageHTML(p) : '');
 
   // 对话页：会话列表 + 欢迎/对话
   const found = state.session ? findSession(state.session) : null;
@@ -1108,6 +1161,7 @@ function openProject(id) {
   closeFloating();
   state.view = 'ledger';
   state.project = id;
+  state.ledgerDetail = 'project';
   state.expanded.add(id);
   render();
 }
@@ -1116,6 +1170,15 @@ function openSession(id) {
   closeFloating();
   state.view = 'dialog';
   state.session = id;
+  render();
+}
+
+// 项目页里点会话：留在项目页，右栏显示这条会话的镜像对话
+function openLedgerSession(id) {
+  closeFloating();
+  state.view = 'ledger';
+  state.ledgerDetail = 'session';
+  state.ledgerSession = id;
   render();
 }
 
@@ -1491,15 +1554,34 @@ document.addEventListener('click', e => {
   const op = e.target.closest('[data-open-project]');
   if (op) { openProject(op.dataset.openProject); return; }
 
-  // 5. 打开会话
+  // 5. 打开会话：项目页里点 → 留在项目页（镜像对话）；对话页里点 → 对话页
   const os = e.target.closest('[data-open-session]');
-  if (os) { openSession(os.dataset.openSession); return; }
+  if (os) {
+    const id = os.dataset.openSession;
+    if (e.target.closest('#ledgerView')) openLedgerSession(id);
+    else openSession(id);
+    return;
+  }
+
+  // 5.1 在「对话」中打开（项目页镜像对话右上角的链接）
+  const sw = e.target.closest('[data-switch-dialog]');
+  if (sw) { openSession(sw.dataset.switchDialog); return; }
+
+  // 5.2 发送（对话页 / 项目页镜像输入框共用）
+  const snd = e.target.closest('[data-send-session]');
+  if (snd) {
+    const box = snd.closest('.composer');
+    const input = box ? box.querySelector('.composer-input') : null;
+    sendMessage(snd.dataset.sendSession, input);
+    return;
+  }
 
   // 6. 其他动作
   const act = e.target.closest('[data-action]');
   if (act) {
     const a = act.dataset.action;
     if (a === 'back') { state.view = 'dialog'; render(); }
+    else if (a === 'back-to-page') { state.ledgerDetail = 'project'; render(); }
     else if (a === 'new-dialog') { state.view = 'dialog'; state.session = null; render(); }
     else if (a === 'reset') { state = { ...DEFAULTS, expanded: new Set(['__projects', '__loose', '__oneoff']) }; render(); }
     else if (a === 'pending') toast('原型：这里会打开“归类规则”说明');
@@ -1586,6 +1668,10 @@ document.addEventListener('drop', e => {
 
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') { closeFloating(); closeDialog(); }
+  if (e.key === 'Enter' && !e.shiftKey && e.target && e.target.classList && e.target.classList.contains('composer-input')) {
+    e.preventDefault();
+    sendMessage(e.target.dataset.composerSession, e.target);
+  }
 });
 
 window.addEventListener('scroll', closeFloating, true);
