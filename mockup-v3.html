@@ -1,0 +1,1614 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>project-ledger · 交互原型 v3（新版 Hermes 界面）</title>
+<link rel="stylesheet" href="assets/codicon.css">
+<!--
+  mockup v3（阶段 0.6）：对齐 Hermes 新版默认界面（portal 壳）。
+  - 左侧全局导航新增「项目」入口（插件 SIDEBAR_NAV_AREA）；点开是一整页（ROUTES_AREA）。
+  - 项目页 = 左 286px 项目树（旧 mockup 的交互全部保留）+ 右项目详情页。
+  - 「对话」是 Hermes 原生的新版界面（简化复刻，未改动）。
+  - 全是假数据；不读 state.db。控制条可切深/浅色、拖项目树宽度。
+-->
+<style>
+  /* ===== v3 主题：深色（默认，对应用户的 Hermes 深色界面）/ 浅色 ===== */
+  :root{ --sidebar-w: 286px; }
+  html[data-theme="dark"]{
+    --bg-app:#0b0d11; --bg-rail:#0d0f13; --bg-panel:#14161c;
+    --txt:#e9eaef; --muted:#8f95a3;
+    --line:rgba(255,255,255,.09); --line-strong:rgba(255,255,255,.16);
+    --accent:#6ea8fe; --accent-bg:color-mix(in srgb, var(--accent) 12%, transparent);
+    --surface:rgba(255,255,255,.04); --surface-2:rgba(255,255,255,.07);
+    --hover:rgba(255,255,255,.055); --active:rgba(255,255,255,.09);
+    --card:#14161c; --foreground:#e9eaef; --border:var(--line); --muted-foreground:#8f95a3;
+    --panel:#14161c;
+    --mock-text-2: color-mix(in srgb, var(--txt) 78%, transparent);
+    --mock-text-3: color-mix(in srgb, var(--txt) 56%, transparent);
+    --mock-text-4: color-mix(in srgb, var(--txt) 40%, transparent);
+    --mock-stroke-3: var(--line);
+    --mock-stroke-4: rgba(255,255,255,.06);
+    --mock-hover: var(--hover); --mock-active: var(--active);
+    --mock-sidebar-bg: transparent; --mock-editor-bg: var(--bg-panel); --mock-primary: var(--accent);
+    --green:#4cc38a; --amber:#e0a84a;
+  }
+  html[data-theme="light"]{
+    --bg-app:#eceef1; --bg-rail:#f4f5f7; --bg-panel:#ffffff;
+    --txt:#1b1d22; --muted:#6b7280;
+    --line:rgba(18,22,38,.10); --line-strong:rgba(18,22,38,.18);
+    --accent:#3f6fe8; --accent-bg:color-mix(in srgb, var(--accent) 10%, transparent);
+    --surface:rgba(18,22,38,.035); --surface-2:rgba(18,22,38,.065);
+    --hover:rgba(18,22,38,.05); --active:rgba(18,22,38,.085);
+    --card:#ffffff; --foreground:#1b1d22; --border:var(--line); --muted-foreground:#6b7280;
+    --panel:#ffffff;
+    --mock-text-2: color-mix(in srgb, var(--txt) 84%, transparent);
+    --mock-text-3: color-mix(in srgb, var(--txt) 66%, transparent);
+    --mock-text-4: color-mix(in srgb, var(--txt) 52%, transparent);
+    --mock-stroke-3: var(--line);
+    --mock-stroke-4: rgba(18,22,38,.07);
+    --mock-hover: var(--hover); --mock-active: var(--active);
+    --mock-sidebar-bg: transparent; --mock-editor-bg: var(--bg-panel); --mock-primary: var(--accent);
+    --green:#1f9d63; --amber:#b7791f;
+  }
+  *{ box-sizing: border-box; }
+  html, body{ margin:0; padding:0; }
+    body{
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+    color: var(--txt);
+    background: transparent;
+    -webkit-font-smoothing: antialiased;
+    font-size: 13px;
+  }
+  .shell{ width:100%; padding: 0 0 10px; overflow-x:auto; }
+  .app{
+    width:100%; min-width: 900px; max-width: 1180px; height: 780px;
+    margin: 0 auto; display:flex; overflow:hidden; position:relative;
+    border:1px solid var(--line); border-radius:14px;
+    background: var(--panel);
+    box-shadow: 0 18px 50px rgba(0,0,0,.22);
+  }
+
+  /* ---------- 左侧栏 ---------- */
+  .sidebar{
+    width: var(--sidebar-w); min-width: var(--sidebar-w);
+    border-right:1px solid var(--mock-stroke-3);
+    display:flex; flex-direction:column; min-height:0;
+    background:var(--mock-sidebar-bg);
+  }
+  .sidebar-scroll{ flex:1 1 auto; min-height:0; overflow-y:auto; display:flex; flex-direction:column; }
+  .sidebar-scroll::-webkit-scrollbar{ width:8px; }
+  .sidebar-scroll::-webkit-scrollbar-thumb{ background: color-mix(in srgb, var(--foreground, #e8e8e8) 12%, transparent); border-radius:4px; }
+  .sb-head{ display:flex; align-items:center; gap:8px; padding:12px 12px 6px; }
+
+  .tab-bar{
+    display:flex; height:28px; flex:none; padding:0;
+    background:var(--mock-sidebar-bg);
+    overflow-x:auto; scrollbar-width:none;
+  }
+  .tab-bar::-webkit-scrollbar{ display:none; }
+  .tab{
+    flex:0 0 auto; height:28px; padding:0 10px;
+    border:0; border-radius:0; background:transparent;
+    color:var(--mock-text-3);
+    font-size:11px; font-weight:500; letter-spacing:.025em;
+    text-transform:uppercase; cursor:pointer; white-space:nowrap;
+  }
+  .tab + .tab{ border-left:1px solid var(--mock-stroke-4); }
+  .tab:hover{ color:var(--mock-text-2); background:var(--mock-hover); }
+  .tab.on{
+    color:var(--txt);
+    background:var(--mock-editor-bg);
+    box-shadow: inset 0 -2px 0 var(--mock-primary);
+  }
+  .tab-view{ flex:1 1 auto; min-height:0; display:flex; flex-direction:column; }
+  .tab-view[hidden]{ display:none; }
+  .tab-empty{ padding:22px 14px; color:var(--muted); font-size:11.5px; line-height:1.6; }
+  .tab-empty b{ display:block; color:var(--txt); font-size:12.5px; margin-bottom:4px; font-weight:600; }
+  .brand{ font-size:13px; font-weight:650; letter-spacing:.2px; display:flex; align-items:center; gap:7px; }
+  .brand .mark{ width:8px; height:8px; border-radius:50%; background:var(--accent); box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+  .sb-actions{ margin-left:auto; display:flex; gap:2px; }
+  .icon-btn{ width:24px; height:24px; border:0; border-radius:6px; background:transparent; color:var(--mock-text-3); cursor:pointer; font-size:13px; line-height:1; }
+  .icon-btn:hover{ background:var(--mock-hover); color:var(--txt); }
+  .icon-btn .codicon{ font-size:13px; }
+
+  .nav-list{ display:flex; flex-direction:column; gap:1px; padding:2px 6px 6px; flex:none; }
+  .nav-item{
+    display:flex; align-items:center; gap:6px; height:26px; padding:0 8px;
+    border:0; border-radius:6px; background:transparent; color:var(--mock-text-2);
+    font-size:13px; text-align:left; cursor:pointer;
+  }
+  .nav-item:hover{ background:var(--mock-hover); color:var(--txt); }
+  .nav-item .ni{ width:14px; text-align:center; font-size:14px; opacity:1; }
+
+  .search-box{
+    margin:0 8px 6px; padding:5px 8px; border:1px solid var(--line); border-radius:7px;
+    display:flex; align-items:center; gap:6px; color:var(--muted); font-size:11px;
+    background:var(--surface); flex:none; cursor:pointer;
+  }
+  .search-box:hover{ border-color:color-mix(in srgb, var(--accent) 30%, transparent); }
+
+  .pinned-block{ padding:0 6px 2px; flex:none; }
+  .pin-item{
+    display:flex; align-items:center; gap:6px; height:26px; padding:0 8px;
+    border-radius:6px; cursor:pointer; font-size:13px; color:var(--mock-text-2);
+  }
+  .pin-item:hover{ background:var(--mock-hover); color:var(--txt); }
+  .pin-item .pin{ font-size:12px; opacity:.8; flex:none; }
+
+  .cron-block{
+    flex:none; border-top:1px solid var(--line); padding:2px 6px 8px;
+    max-height:112px; overflow:auto;
+  }
+  .cron-item{
+    display:flex; align-items:center; gap:6px; height:26px; padding:0 8px;
+    border-radius:6px; font-size:13px; color:var(--mock-text-2);
+  }
+  .cron-item:hover{ background:var(--mock-hover); color:var(--txt); }
+  .cron-item .when{ margin-left:auto; font-size:.6875rem; color:var(--mock-text-4); }
+
+  .src{
+    font-size:8.5px; padding:1px 4px; border-radius:3px;
+    background:color-mix(in srgb, var(--accent) 12%, transparent);
+    color:var(--accent); flex:none;
+  }
+
+  .section{ display:flex; flex-direction:column; min-height:0; }
+  .section.projects{ flex:1 1 auto; min-height:0; }
+  .section.native{ flex:1 1 auto; min-height:0; border-top:1px solid var(--line); }
+  #projectsView .sec-body, .sidebar .section.native .sec-body{ flex:1 1 auto; min-height:0; }
+  .sec-head{
+    display:flex; align-items:center; gap:4px; padding:6px 8px 4px;
+    color:var(--mock-primary);
+    font-size:.64rem; font-weight:600; letter-spacing:.16em; text-transform:uppercase;
+  }
+  .sec-head .hint{ margin-left:auto; font-size:.6875rem; font-weight:500; color:var(--mock-text-4); text-transform:none; letter-spacing:0; opacity:0; transition:opacity .12s; }
+  .sec-head:hover .hint{ opacity:1; }
+  .panel-dot{
+    width:8px; height:8px; border-radius:1px; flex:none;
+    background-color:var(--mock-primary);
+    background-image: repeating-linear-gradient(45deg, rgba(255,255,255,.3) 0 1px, transparent 1px 2px);
+    opacity:.9;
+  }
+  .sec-head .add{ width:18px; height:18px; border:0; border-radius:5px; background:transparent; color:var(--mock-text-3); cursor:pointer; font-size:12px; opacity:0; transition:opacity .12s; }
+  .sec-head:hover .add{ opacity:1; }
+  .sec-head .add:hover{ background:var(--mock-hover); color:var(--txt); }
+  .sec-head .add .codicon{ font-size:12px; }
+  .panel-title{
+    padding:10px 12px 2px;
+    font-size:11.5px; font-weight:650; letter-spacing:.3px;
+    color:var(--txt); opacity:.9;
+  }
+  .sec-toggle{
+    display:flex; align-items:center; gap:4px;
+    border:0; background:transparent; color:inherit;
+    font: inherit; letter-spacing: inherit; text-transform: inherit;
+    padding:0; cursor:pointer;
+  }
+  .sec-toggle .chev{ width:14px; height:14px; font-size:12px; flex:none; margin-left:2px; }
+  .sec-toggle:hover .chev, .sec-toggle:focus-visible .chev{ opacity:1; }
+  .sec-body{ overflow:auto; padding:2px 6px 8px; }
+  .sec-body::-webkit-scrollbar{ width:8px; }
+  .sec-body::-webkit-scrollbar-thumb{ background: color-mix(in srgb, var(--foreground, #e8e8e8) 12%, transparent); border-radius:4px; }
+
+  /* 项目行 */
+  .proj{
+    display:flex; align-items:center; gap:6px; height:26px; padding:0 8px;
+    border-radius:6px; position:relative; cursor:default;
+  }
+  .proj:hover{ background:var(--mock-hover); }
+  .proj.selected{ background:var(--mock-active); }
+  .proj.closed{ opacity:.5; }
+  .chev{
+    width:14px; height:14px; border:0; background:transparent; color:var(--mock-text-4);
+    cursor:pointer; font-size:12px; line-height:1; padding:0;
+    display:inline-flex; align-items:center; justify-content:center; flex:none;
+    opacity:0; transition:opacity .12s;
+  }
+  .chev .codicon{ font-size:12px; }
+  .proj:hover .chev, .proj:focus-within .chev{ opacity:1; }
+  .dot{ width:6px; height:6px; border-radius:50%; flex:none; }
+  .dot.active{ background:var(--accent); }
+  .dot.waiting{ background:#c99a3f; }
+  .dot.closed{ background:var(--muted); }
+  .pname{ font-size:13px; color:var(--mock-text-2); flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer; }
+  .pcount{
+    font-size:.6875rem; font-weight:500; color:var(--mock-text-4);
+    background:none; padding:0; border-radius:0; font-variant-numeric:tabular-nums;
+  }
+  .ptime{ font-size:.6875rem; color:var(--mock-text-4); width:34px; text-align:right; font-variant-numeric:tabular-nums; }
+  .proj .pcount::after{ content:'·'; margin-left:6px; opacity:.6; }
+
+  .sub{ margin: 1px 0 3px 18px; padding-left:6px; border-left:1px solid var(--mock-stroke-4); }
+  .sess{
+    display:flex; align-items:center; gap:6px; height:26px; padding:0 8px;
+    border-radius:6px; cursor:pointer;
+  }
+  .sess .lead{ width:26px; flex:none; }
+  .sess:hover{ background:var(--mock-hover); }
+  .sess.active{ background:var(--mock-active); }
+  .sname{ font-size:13px; color:var(--mock-text-2); flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .sess.active .sname{ color:var(--txt); }
+  .stime{ font-size:.6875rem; color:var(--mock-text-4); opacity:1; font-variant-numeric:tabular-nums; }
+
+  .loose-head{
+    margin:6px 0 0; padding:6px 8px 4px; border-top:1px solid var(--mock-stroke-4);
+    display:flex; align-items:center; gap:4px;
+    color:var(--mock-primary); font-size:.64rem; font-weight:600; letter-spacing:.16em; text-transform:uppercase;
+  }
+  .loose-head .pcount{ margin-left:0; }
+  .loose-head > .chev{ margin-left:auto; }
+  .loose-head:hover > .chev{ opacity:1; }
+  .sess.loose{ opacity:.9; }
+  .ngroup{ padding:8px 8px 2px; font-size:.64rem; font-weight:600; color:var(--mock-text-4); letter-spacing:.12em; text-transform:uppercase; opacity:1; }
+  .native-row .sname{ color:var(--txt); opacity:.9; }
+
+  /* ---------- 右侧主区域 ---------- */
+  .main{ flex:1; min-width:0; display:flex; flex-direction:column; }
+  .chat-head{ padding:14px 22px 10px; border-bottom:1px solid var(--line); }
+  .crumb{ font-size:11px; color:var(--muted); }
+  .crumb .link{ color:var(--accent); cursor:pointer; }
+  .chat-title{ font-size:15px; font-weight:650; margin-top:3px; letter-spacing:-.1px; }
+  .chat-meta{ display:flex; align-items:center; gap:8px; margin-top:6px; font-size:10.5px; color:var(--muted); }
+  .pill{ font-size:9.5px; padding:2px 6px; border-radius:99px; border:1px solid var(--line); }
+  .pill.ok{ color:var(--accent); border-color:color-mix(in srgb, var(--accent) 38%, transparent); background:color-mix(in srgb, var(--accent) 9%, transparent); }
+  .pill.warn{ color:#c99a3f; border-color:color-mix(in srgb, #c99a3f 38%, transparent); background:color-mix(in srgb, #c99a3f 9%, transparent); }
+
+  .messages{ flex:1; overflow:auto; padding:16px 22px 8px; display:flex; flex-direction:column; gap:13px; }
+  .messages::-webkit-scrollbar{ width:8px; }
+  .messages::-webkit-scrollbar-thumb{ background: color-mix(in srgb, var(--foreground, #e8e8e8) 12%, transparent); border-radius:4px; }
+  .summary-chip{
+    align-self:flex-start; margin-bottom:2px; padding:6px 10px; cursor:pointer;
+    font-size:10.5px; color:var(--accent); border-radius:8px;
+    background:color-mix(in srgb, var(--accent) 9%, transparent);
+    border:1px dashed color-mix(in srgb, var(--accent) 34%, transparent);
+  }
+  .summary-chip:hover{ background:color-mix(in srgb, var(--accent) 14%, transparent); }
+  .msg{ display:flex; gap:9px; max-width:88%; }
+  .msg.user{ align-self:flex-end; flex-direction:row-reverse; }
+  .avatar{
+    width:23px; height:23px; border-radius:50%; flex:none; display:grid; place-items:center;
+    font-size:9.5px; background:var(--surface-2); color:var(--muted); margin-top:2px;
+  }
+  .bubble{
+    padding:8px 11px; border-radius:11px; font-size:12.5px; line-height:1.62;
+    background:var(--surface); border:1px solid var(--line);
+  }
+  .msg.user .bubble{
+    background:color-mix(in srgb, var(--accent) 15%, transparent);
+    border-color:color-mix(in srgb, var(--accent) 26%, transparent);
+  }
+  .composer{
+    margin:8px 18px 16px; padding:9px 12px; border:1px solid var(--line); border-radius:10px;
+    display:flex; align-items:center; gap:10px; color:var(--muted); font-size:11.5px;
+    background:var(--surface);
+  }
+  .composer .send{
+    margin-left:auto; border:0; border-radius:6px; padding:4px 6px; cursor:pointer;
+    background:transparent; color:var(--mock-text-3); font-size:11px;
+  }
+  .composer .send:hover{ background:var(--mock-hover); color:var(--txt); }
+  .composer .send .codicon{ font-size:12px; }
+
+  /* 项目页 */
+  .page{ flex:1; overflow:auto; padding:16px 26px 32px; }
+  .page::-webkit-scrollbar{ width:8px; }
+  .page::-webkit-scrollbar-thumb{ background: color-mix(in srgb, var(--foreground, #e8e8e8) 12%, transparent); border-radius:4px; }
+  .back{ border:0; background:transparent; color:var(--muted); font-size:10.5px; cursor:pointer; padding:0; }
+  .back:hover{ color:var(--txt); }
+  .page-title-row{ display:flex; align-items:center; gap:8px; margin-top:7px; flex-wrap:wrap; }
+  .page-title{ font-size:21px; font-weight:680; letter-spacing:-.35px; margin:0; }
+  .badge{ font-size:9.5px; padding:2px 7px; border-radius:99px; background:var(--surface-2); color:var(--muted); }
+  .status{ font-size:9.5px; padding:2px 7px; border-radius:99px; }
+  .status.active{ color:var(--accent); background:color-mix(in srgb, var(--accent) 12%, transparent); }
+  .status.waiting{ color:#c99a3f; background:color-mix(in srgb, #c99a3f 12%, transparent); }
+  .status.closed{ color:var(--muted); background:var(--surface-2); }
+  .page-meta{ font-size:10.5px; color:var(--muted); margin-top:5px; }
+  .latest{
+    margin-top:16px; padding:13px 15px; border-left:3px solid var(--accent);
+    background:color-mix(in srgb, var(--accent) 7%, transparent);
+    border-radius:0 9px 9px 0;
+  }
+  .latest .label{ font-size:9.5px; letter-spacing:.6px; text-transform:uppercase; color:var(--accent); }
+  .latest p{ margin:5px 0 0; font-size:13px; line-height:1.65; }
+  .page h2{
+    font-size:10px; letter-spacing:.6px; text-transform:uppercase; color:var(--muted);
+    margin:20px 0 7px; font-weight:600;
+  }
+  .page p.p{ margin:0; font-size:12.5px; line-height:1.6; }
+  .decisions{ list-style:none; padding:0; margin:0; }
+  .decisions li{
+    display:flex; gap:10px; padding:7px 0; border-bottom:1px dashed var(--line);
+    font-size:12.5px; line-height:1.55;
+  }
+  .decisions .d{ color:var(--muted); width:38px; flex:none; font-variant-numeric:tabular-nums; font-size:10.5px; padding-top:2px; }
+  .rejected{
+    margin-top:8px; font-size:11px; color:var(--muted);
+    text-decoration:line-through;
+    text-decoration-color:color-mix(in srgb, var(--muted) 50%, transparent);
+  }
+  .next{ list-style:none; padding:0; margin:0; }
+  .next li{ display:flex; gap:9px; padding:5px 0; font-size:12.5px; line-height:1.55; }
+  .next .box{ width:12px; height:12px; border:1px solid var(--line); border-radius:3px; flex:none; margin-top:3px; }
+  .related{ display:flex; flex-direction:column; gap:1px; }
+  .rel{ display:flex; align-items:center; gap:10px; padding:7px 8px; border-radius:7px; cursor:pointer; font-size:12.5px; }
+  .rel:hover{ background:var(--surface-2); }
+  .rel .date{ color:var(--muted); font-size:10px; width:36px; flex:none; font-variant-numeric:tabular-nums; }
+  .rel .go{ margin-left:auto; color:var(--muted); font-size:10.5px; }
+  .notes{ margin-top:22px; padding:11px 13px; border:1px solid var(--line); border-radius:9px; background:var(--surface); }
+  .notes h2{ margin:0 0 5px; }
+  .notes .hint{ font-size:9.5px; color:var(--muted); text-transform:none; letter-spacing:0; margin-left:6px; }
+  .notes p{ margin:0; font-size:12px; color:var(--muted); line-height:1.6; }
+  .path{
+    margin-top:22px; font-size:10px; color:var(--muted); opacity:.72;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+
+  /* 会话级菜单 / 拖动 / 对话框 */
+  .sess[draggable="true"]{ cursor:grab; }
+  .sess.dragging{ opacity:.4; }
+  .proj.drop-target, .loose-head.drop-target{
+    outline:1px dashed color-mix(in srgb, var(--accent) 55%, transparent);
+    outline-offset:-1px;
+    background:color-mix(in srgb, var(--accent) 10%, transparent);
+  }
+  .oneoff-head{ border-top:1px dashed var(--line); margin-top:8px; padding-top:8px; cursor:pointer; }
+  .oneoff-head .chev{ display:inline-block; width:12px; flex:none; }
+  .oneoff-head .hint-inline{ margin-left:auto; font-size:9px; color:var(--muted); text-transform:none; letter-spacing:0; opacity:.7; }
+  .sess.oneoff-row{ opacity:.72; }
+  .move-line{ margin:10px 0 3px; font-size:13px; font-weight:600; }
+  .move-arrow{ font-size:11.5px; color:var(--muted); }
+  .move-arrow b{ color:var(--txt); font-weight:600; }
+  .pop-list{ margin:3px 0 0; padding-left:14px; font-size:11.5px; line-height:1.55; }
+  .pop-list li{ margin:2px 0; }
+
+  .dialog-backdrop{
+    position:fixed; inset:0; z-index:150; background:rgba(0,0,0,.35);
+    display:grid; place-items:center; backdrop-filter: blur(2px);
+  }
+  .dialog{
+    width:340px; padding:16px; border:1px solid var(--line); border-radius:12px;
+    background: color-mix(in srgb, var(--card, #1a1a1e) 98%, transparent);
+    box-shadow:0 24px 60px rgba(0,0,0,.45);
+  }
+  .dialog h3{ margin:0 0 4px; font-size:13px; font-weight:650; }
+  .dialog .hint{ font-size:10px; color:var(--muted); line-height:1.5; margin-bottom:8px; }
+  .dialog input{
+    width:100%; padding:7px 9px; border:1px solid var(--line); border-radius:7px;
+    background:var(--surface); color:var(--txt); font-size:12.5px; outline:none;
+  }
+  .dialog input:focus{ border-color:color-mix(in srgb, var(--accent) 50%, transparent); }
+  .choices{ display:flex; flex-direction:column; gap:3px; max-height:260px; overflow:auto; }
+  .choice{
+    display:flex; align-items:center; gap:8px; padding:7px 8px; border:0; border-radius:7px;
+    background:transparent; color:var(--txt); font-size:12px; text-align:left; cursor:pointer;
+  }
+  .choice:hover{ background:var(--surface-2); }
+  .choice.on{ background:color-mix(in srgb, var(--accent) 11%, transparent); }
+  .choice .tick{ margin-left:auto; color:var(--accent); font-size:11px; }
+  .dialog-actions{ display:flex; justify-content:flex-end; gap:6px; margin-top:12px; }
+  .dialog-actions button{
+    border:1px solid var(--line); background:transparent; color:var(--muted);
+    padding:5px 10px; border-radius:6px; cursor:pointer; font-size:11px;
+  }
+  .dialog-actions button.primary{ color:var(--accent); border-color:color-mix(in srgb, var(--accent) 40%, transparent); }
+
+  /* 右键菜单 / 浮层 */
+  .menu{
+    position:fixed; z-index:100; min-width:188px; padding:5px;
+    border:1px solid var(--line); border-radius:9px;
+    background: color-mix(in srgb, var(--card, #1a1a1e) 96%, transparent);
+    backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+    box-shadow:0 16px 40px rgba(0,0,0,.35);
+  }
+  .menu button{
+    display:block; width:100%; text-align:left; padding:6px 9px;
+    border:0; border-radius:6px; background:transparent; color:var(--txt);
+    font-size:11.5px; cursor:pointer;
+  }
+  .menu button:hover{ background:var(--surface-2); }
+  .menu .sep{ height:1px; background:var(--line); margin:4px 4px; }
+  .menu .danger{ color:#e07a7a; }
+
+  .popover{
+    position:fixed; z-index:100; width:296px; padding:12px 13px;
+    border:1px solid var(--line); border-radius:10px;
+    background: color-mix(in srgb, var(--card, #1a1a1e) 96%, transparent);
+    backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+    box-shadow:0 16px 40px rgba(0,0,0,.35);
+  }
+  .pop-head{ display:flex; align-items:center; gap:7px; font-size:12.5px; font-weight:650; }
+  .pop-label{ font-size:9px; letter-spacing:.55px; text-transform:uppercase; color:var(--muted); margin-top:9px; }
+  .popover p{ margin:2px 0 0; font-size:11.5px; line-height:1.55; }
+  .pop-foot{
+    margin-top:9px; padding-top:7px; border-top:1px solid var(--line);
+    font-size:10px; color:var(--muted); display:flex; align-items:center; gap:6px;
+  }
+  .pop-foot button{ margin-left:auto; border:0; background:transparent; color:var(--accent); font-size:10.5px; cursor:pointer; padding:0; }
+
+  .toast{
+    position:fixed; left:50%; bottom:22px; transform:translateX(-50%); z-index:200;
+    padding:7px 12px; border-radius:8px; border:1px solid var(--line);
+    background: color-mix(in srgb, var(--card, #1a1a1e) 96%, transparent);
+    color:var(--txt); font-size:11.5px; box-shadow:0 10px 30px rgba(0,0,0,.3);
+    opacity:0; transition:opacity .15s; pointer-events:none;
+    display:flex; align-items:center; gap:10px;
+  }
+  .toast .act{
+    pointer-events:auto; border:0; background:transparent;
+    color:var(--accent); font-size:11px; cursor:pointer; padding:0;
+  }
+
+  /* 原型控制条 */
+  .ctrl{
+    max-width:1180px; margin:9px auto 0; display:flex; align-items:center; gap:9px;
+    font-size:10.5px; color:var(--muted);
+  }
+  .ctrl-title{ letter-spacing:.4px; text-transform:uppercase; opacity:.75; }
+  .ctrl button{
+    border:1px solid var(--line); background:transparent; color:var(--muted);
+    padding:4px 8px; border-radius:6px; cursor:pointer; font-size:10.5px;
+  }
+  .ctrl button:hover{ color:var(--txt); }
+  .ctrl button.on{ color:var(--accent); border-color:color-mix(in srgb, var(--accent) 40%, transparent); background:color-mix(in srgb, var(--accent) 9%, transparent); }
+  .ctrl label{ display:flex; align-items:center; gap:6px; }
+  .ctrl input[type=range]{ width:104px; accent-color:var(--accent); }
+  .ctrl .spacer{ flex:1; }
+  .ctrl-note{ opacity:.72; }
+
+  /* ===================== v3：新版 Hermes 外壳 ===================== */
+  [hidden]{ display:none !important; }
+  body{ background:var(--bg-app); color:var(--txt); font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Helvetica Neue",sans-serif; font-size:13px; }
+  .shell{ padding:16px 16px 10px; }
+  .app{
+    width:100%; min-width:1040px; max-width:1220px; height:800px; margin:0 auto;
+    display:flex; overflow:hidden; position:relative;
+    border:1px solid var(--line); border-radius:16px; background:var(--bg-app);
+    box-shadow:0 24px 60px rgba(0,0,0,.28);
+  }
+  /* 左侧全局导航（新版壳原样 + 插件新增的「项目」入口） */
+  .rail{ width:196px; flex:none; padding:14px 10px 12px; display:flex; flex-direction:column; gap:1px; background:var(--bg-rail); }
+  .rail-brand{ display:flex; align-items:center; gap:8px; padding:4px 8px 12px; font-size:13px; font-weight:650; letter-spacing:.1px; }
+  .rail-brand .logo{ width:22px; height:22px; border-radius:6px; background:linear-gradient(135deg,#4f8ef7,#6c5ce7); display:grid; place-items:center; color:#fff; font-size:12px; flex:none; }
+  .rail-brand .sb-search{ margin-left:auto; }
+  .rail-item{ display:flex; align-items:center; gap:9px; width:100%; height:30px; padding:0 9px; border:0; border-radius:8px; background:transparent; color:var(--txt); font-size:12.5px; text-align:left; cursor:pointer; }
+  .rail-item .codicon{ font-size:14px; color:var(--muted); flex:none; }
+  .rail-ic{ flex:none; color:var(--muted); }
+  .rail-item:hover{ background:var(--hover); }
+  .rail-item.on{ background:var(--active); font-weight:600; }
+  .rail-item.on .codicon{ color:var(--txt); }
+  .rail-sep{ height:1px; background:var(--line); margin:8px 8px; flex:none; }
+  .rail-bottom{ margin-top:auto; display:flex; flex-direction:column; gap:1px; padding-top:10px; }
+  .rail-badge{ margin-left:auto; min-width:16px; height:16px; padding:0 4px; border-radius:99px; background:var(--accent); color:#fff; font-size:10px; display:grid; place-items:center; font-weight:600; }
+
+  .content{ flex:1; min-width:0; display:flex; padding:10px 10px 10px 4px; min-height:0; }
+  .dialog-view{ flex:1; min-width:0; display:flex; gap:10px; min-height:0; }
+  .ledger-view{ flex:1; min-width:0; display:flex; gap:10px; min-height:0; }
+
+  /* 对话页：左「对话」面板 + 右主区（新版壳原生界面的简化复刻） */
+  .portal-panel{ width:252px; flex:none; background:var(--bg-panel); border:1px solid var(--line); border-radius:12px; padding:14px 10px 8px; display:flex; flex-direction:column; min-height:0; overflow:hidden; }
+  .pp-head{ display:flex; align-items:center; padding:0 6px 8px; }
+  .pp-head h1{ margin:0; font-size:20px; font-weight:680; letter-spacing:-.3px; }
+  .pp-actions{ margin-left:auto; display:flex; gap:2px; }
+  .pp-new{ display:flex; align-items:center; gap:8px; height:32px; margin:0 4px 8px; padding:0 9px; border:0; border-radius:8px; background:var(--surface); color:var(--txt); font-size:12.5px; cursor:pointer; flex:none; }
+  .pp-new:hover{ background:var(--hover); }
+  .pp-new .kbd{ margin-left:auto; color:var(--mock-text-4); font-size:11px; }
+  .pp-sec{ display:flex; align-items:center; gap:6px; padding:8px 8px 4px; font-size:11px; color:var(--muted); flex:none; }
+  .pp-sec .pp-count{ font-size:10.5px; background:var(--surface-2); border-radius:99px; padding:0 6px; color:var(--muted); }
+  .pp-sec .pp-add{ margin-left:auto; width:18px; height:18px; border-radius:5px; display:grid; place-items:center; cursor:pointer; color:var(--mock-text-3); }
+  .pp-sec .pp-add:hover{ background:var(--hover); }
+  .device-row{ display:flex; align-items:center; gap:7px; padding:5px 8px; font-size:12px; color:var(--txt); flex:none; }
+  .device-row .gdot{ width:6px; height:6px; border-radius:50%; background:var(--green); flex:none; }
+  .device-row .right{ margin-left:auto; display:flex; align-items:center; gap:6px; font-size:11px; color:var(--muted); }
+  .device-row .right b{ color:var(--green); font-weight:500; }
+  .agent-row{ display:flex; align-items:center; gap:8px; margin:2px 4px 6px; padding:8px 9px; border-radius:10px; background:linear-gradient(135deg, color-mix(in srgb,var(--accent) 22%, transparent), color-mix(in srgb,#6c5ce7 16%, transparent)); flex:none; }
+  .agent-avatar{ width:26px; height:26px; border-radius:50%; background:color-mix(in srgb,var(--accent) 55%, #1f2a44); color:#fff; display:grid; place-items:center; font-size:11px; font-weight:700; flex:none; }
+  .agent-name{ font-size:12.5px; font-weight:600; }
+  .agent-sub{ margin-left:auto; font-size:10.5px; color:var(--mock-text-3); }
+  .dialog-sessions{ overflow:auto; margin-top:2px; padding:0 2px 6px; }
+  .dlg-group{ padding:8px 8px 3px; font-size:10px; letter-spacing:.08em; color:var(--mock-text-4); text-transform:uppercase; }
+  .dlg-sess{ display:flex; align-items:center; gap:6px; width:100%; height:30px; padding:0 8px; border:0; border-radius:8px; background:transparent; color:var(--mock-text-2); font-size:12.5px; text-align:left; cursor:pointer; }
+  .dlg-sess:hover{ background:var(--hover); color:var(--txt); }
+  .dlg-sess.on{ background:var(--active); color:var(--txt); }
+  .dlg-sess .sname{ font-size:12.5px; }
+
+  .main{ flex:1; min-width:0; display:flex; flex-direction:column; background:var(--bg-panel); border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+  .main-tabs{ flex:none; display:flex; align-items:center; gap:6px; height:44px; padding:0 12px; border-bottom:1px solid var(--line); }
+  .mtab{ font-size:11.5px; padding:5px 10px; border-radius:8px; background:var(--surface-2); color:var(--txt); max-width:220px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .mtab-plus{ width:26px; height:26px; border:0; border-radius:7px; background:transparent; color:var(--muted); cursor:pointer; display:grid; place-items:center; }
+  .mtab-plus:hover{ background:var(--hover); }
+  .mtools{ margin-left:auto; display:flex; gap:10px; color:var(--muted); font-size:13px; }
+  .welcome{ flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:0 40px 50px; text-align:center; }
+  .welcome-art{ font-size:58px; color:var(--accent); opacity:.85; margin-bottom:6px; }
+  .welcome h2{ margin:0; font-size:21px; font-weight:650; letter-spacing:-.2px; }
+  .welcome p{ margin:8px 0 22px; color:var(--muted); font-size:13px; }
+  .welcome-composer{ width:min(560px, 100%); display:flex; align-items:center; gap:10px; padding:12px 14px; border:1px solid var(--line-strong); border-radius:16px; background:var(--surface); text-align:left; }
+  .welcome-composer .ph{ flex:1; color:var(--muted); font-size:12.5px; }
+  .welcome-composer .w-model,.welcome-composer .w-level{ font-size:11px; color:var(--mock-text-3); border:1px solid var(--line); border-radius:7px; padding:3px 8px; white-space:nowrap; }
+  .welcome-composer .w-send{ width:28px; height:28px; border:0; border-radius:50%; background:var(--txt); color:var(--bg-panel); cursor:pointer; display:grid; place-items:center; font-size:12px; }
+  .welcome-composer .w-mic{ color:var(--muted); flex:none; }
+
+  /* 项目页：左 286px 项目树 + 右项目详情 */
+  .tree-col{ width:var(--sidebar-w); flex:none; background:var(--bg-panel); border:1px solid var(--line); border-radius:12px; display:flex; flex-direction:column; min-height:0; overflow:hidden; }
+  .tree-col .nav-list{ padding-top:8px; }
+  .tree-col .section.projects{ flex:1 1 auto; min-height:0; }
+  .tree-col .sec-body{ flex:1 1 auto; min-height:0; }
+  .detail-col{ flex:1; min-width:0; background:var(--bg-panel); border:1px solid var(--line); border-radius:12px; display:flex; flex-direction:column; overflow:hidden; }
+  .detail-col .page{ flex:1; }
+  .ctrl{ max-width:1220px; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="app">
+    <nav class="rail" aria-label="全局导航">
+      <div class="rail-brand">
+        <span class="logo"><i class="codicon codicon-sparkle"></i></span>
+        <span>Hermes Agent</span>
+        <button class="icon-btn sb-search" data-action="search" title="搜索"><i class="codicon codicon-search"></i></button>
+      </div>
+      <button class="rail-item on" data-nav="dialog"><i class="codicon codicon-comment-discussion"></i>对话</button>
+      <button class="rail-item" data-action="native-module"><i class="codicon codicon-account"></i>智能体</button>
+      <button class="rail-item" data-action="native-module"><i class="codicon codicon-arrow-right"></i>连接</button>
+      <button class="rail-item" data-action="native-module"><i class="codicon codicon-package"></i>Hermes Market</button>
+      <button class="rail-item" data-action="native-module"><i class="codicon codicon-archive"></i>资源库</button>
+      <button class="rail-item" data-action="native-module"><i class="codicon codicon-clock"></i>例行任务</button>
+      <button class="rail-item" data-action="native-module"><i class="codicon codicon-inbox"></i>收件箱</button>
+      <div class="rail-sep"></div>
+      <button class="rail-item" data-nav="ledger"><i class="codicon codicon-project"></i>项目</button>
+      <div class="rail-bottom">
+        <button class="rail-item" data-action="native-module"><svg class="rail-ic" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M8 2a4 4 0 0 0-4 4v2.2L2.8 10.6h10.4L12 8.2V6a4 4 0 0 0-4-4Z"/><path d="M6.6 12.4a1.5 1.5 0 0 0 2.8 0"/></svg>通知<span class="rail-badge">1</span></button>
+        <button class="rail-item" data-action="native-module"><i class="codicon codicon-settings-gear"></i>设置</button>
+      </div>
+    </nav>
+
+    <div class="content">
+      <!-- 对话页：Hermes 新版原生界面（未改动） -->
+      <section class="dialog-view" id="dialogView">
+        <aside class="portal-panel">
+          <div class="pp-head">
+            <h1>对话</h1>
+            <div class="pp-actions">
+              <button class="icon-btn" data-action="search" title="搜索"><i class="codicon codicon-search"></i></button>
+            </div>
+          </div>
+          <button class="pp-new" data-action="new-dialog"><i class="codicon codicon-add"></i>新建对话<span class="kbd">⌘ N</span></button>
+          <div class="pp-sec"><span>智能体</span><span class="pp-count">1</span><span class="pp-add" data-action="native-module"><i class="codicon codicon-add"></i></span></div>
+          <div class="device-row"><span class="gdot"></span><span>This device</span><span class="right"><b>已连接</b><i class="codicon codicon-add"></i><i class="codicon codicon-chevron-down" style="transform:rotate(180deg)"></i></span></div>
+          <div class="agent-row"><span class="agent-avatar">H</span><span class="agent-name">Hermes</span><span class="agent-sub">最近对话</span></div>
+          <div class="dialog-sessions" id="dialogSessionList"></div>
+        </aside>
+        <main class="main" id="dialogMain"></main>
+      </section>
+
+      <!-- 项目页：插件新增的整页（左侧导航「项目」打开） -->
+      <section class="ledger-view" id="ledgerView" hidden>
+        <aside class="tree-col" id="treeCol">
+          <div class="nav-list">
+            <button class="nav-item" data-action="native-module"><i class="codicon codicon-add ni"></i>新建会话</button>
+          </div>
+          <div class="search-box" data-action="search"><i class="codicon codicon-search"></i><span>搜索会话</span></div>
+          <section class="section projects" id="projectSection">
+            <div class="sec-head">
+              <button type="button" class="sec-toggle" id="projectToggle" data-toggle="__projects" aria-label="折叠或展开项目">
+                <span class="panel-dot"></span>
+                <span>项目</span>
+                <span class="pcount" id="projectCount">4</span>
+                <span class="chev"><i class="codicon codicon-chevron-down"></i></span>
+              </button>
+              <span class="hint">右键看摘要</span>
+              <button class="add" data-action="new" title="新建项目"><i class="codicon codicon-add"></i></button>
+            </div>
+            <div class="sec-body" id="projectBody"></div>
+          </section>
+        </aside>
+        <main class="detail-col" id="main"></main>
+      </section>
+    </div>
+  </div>
+
+  <div class="ctrl">
+    <span class="ctrl-title">原型控制</span>
+    <label>项目树宽 <input id="widthRange" type="range" min="240" max="360" value="286"><span id="widthVal">286</span></label>
+    <button id="themeToggle" type="button">切到浅色</button>
+    <button data-action="reset">重置</button>
+    <span class="spacer"></span>
+    <span class="ctrl-note">新版 Hermes 壳 · 点左侧「项目」打开台账 · 假数据</span>
+  </div>
+</div>
+
+<script>
+/* ============================================================
+   原型数据：全部是假数据，不读 state.db，不生成摘要。
+   ============================================================ */
+const DATA = {
+  projects: [
+    {
+      id: 'beijing',
+      name: '北京培训住宿',
+      tag: '工作',
+      status: 'active',
+      statusText: '进行中',
+      updated: '11-10',
+      sessions: [
+        { id: 'beijing-hotel', title: '酒店 A/B/C 初筛', date: '11-10' },
+        { id: 'beijing-notice', title: '培训通知与住宿要求', date: '11-09' },
+        { id: 'beijing-transport', title: '交通方案对比', date: '11-08' }
+      ],
+      page: {
+        latest: '11-10：排除 C 酒店（超预算 40%、距培训点 12km 无直达），范围缩到 A、B。',
+        stage: '比选 A、B，等 B 的协议价确认。',
+        decisions: [
+          { date: '11-09', text: '培训地点确定，住宿要求：步行 30 分钟内、可开发票。' },
+          { date: '11-10', text: '排除 C 酒店：价格超预算 40%，通勤 12km 且无直达。' },
+          { date: '11-10', text: 'A 酒店胜在距离（步行 8 分钟），B 酒店胜在价格；待 B 协议价。' }
+        ],
+        rejected: [{ date: '11-10', name: 'C 酒店', reason: '超预算 + 通勤远' }],
+        next: ['等 B 酒店协议价（11-11 前）', '确认 A 酒店是否可免费取消'],
+        notes: '预算上限 800/晚；优先能开发票。',
+        path: '~/HermesProjects/beijing-training-housing/README.md'
+      }
+    },
+    {
+      id: 'gis',
+      name: '水库 GIS 选型',
+      tag: '工作',
+      status: 'active',
+      statusText: '进行中',
+      updated: '11-09',
+      sessions: [
+        { id: 'gis-first', title: '第一轮方案对比', date: '11-08' },
+        { id: 'gis-second', title: '精度要求确认', date: '11-09' },
+        { id: 'gis-third', title: '报价与培训', date: '11-09' }
+      ],
+      page: {
+        latest: '11-09：范围缩到两家：A 家无人机 + 后处理软件，B 家全站仪方案。',
+        stage: '等甲方确认精度要求和预算区间。',
+        decisions: [
+          { date: '11-08', text: '明确用途是库区地形复核，不是施工放样。' },
+          { date: '11-09', text: '排除 C 家：软件闭源，导出格式不兼容现有流程。' }
+        ],
+        rejected: [{ date: '11-09', name: 'C 家', reason: '软件闭源、导出不兼容' }],
+        next: ['等甲方回复精度要求', '让 A/B 各报一次含培训的价格'],
+        notes: '甲方更看重后期数据能不能进现有 GIS 流程。',
+        path: '~/HermesProjects/reservoir-gis/README.md'
+      }
+    },
+    {
+      id: 'travel',
+      name: '家庭旅行计划',
+      tag: '生活',
+      status: 'waiting',
+      statusText: '待外部',
+      updated: '11-07',
+      sessions: [
+        { id: 'travel-flight', title: '机票比价', date: '11-07' },
+        { id: 'travel-hotel', title: '目的地住宿', date: '11-06' }
+      ],
+      page: {
+        latest: '11-07：等学校放假时间确认，暂缓订票。',
+        stage: '时间未定，先看目的地和预算。',
+        decisions: [
+          { date: '11-06', text: '目的地暂定昆明，避开暑期高峰。' }
+        ],
+        rejected: [],
+        next: ['等放假通知', '确认预算上限'],
+        notes: '',
+        path: '~/HermesProjects/family-trip/README.md'
+      }
+    },
+    {
+      id: 'weekly',
+      name: '周报整理',
+      tag: '工作',
+      status: 'closed',
+      statusText: '已结项',
+      updated: '11-03',
+      sessions: [
+        { id: 'weekly-template', title: '周报模板', date: '11-03' },
+        { id: 'weekly-summary', title: '本周总结', date: '11-03' }
+      ],
+      page: {
+        latest: '11-03：周报已发出，项目结项。',
+        stage: '已结项。',
+        decisions: [
+          { date: '11-03', text: '周报模板固定为四块：进展、数据、问题、下周计划。' }
+        ],
+        rejected: [],
+        next: [],
+        notes: '',
+        path: '~/HermesProjects/weekly-report/README.md'
+      }
+    }
+  ],
+
+  loose: [
+    { id: 'loose-1', title: '今天这条还没定主题', date: '11-10' },
+    { id: 'loose-2', title: '一个临时问题', date: '11-10' }
+  ],
+
+  native: [
+    { label: '今天', items: [
+      { id: 'beijing-hotel', title: '酒店 A/B/C 初筛', date: '11-10' },
+      { id: 'error-check', title: '帮我看下这个报错', date: '11-10' }
+    ]},
+    { label: '昨天', items: [
+      { id: 'beijing-notice', title: '培训通知与住宿要求', date: '11-09' },
+      { id: 'weekly-template', title: '周报模板', date: '11-09' }
+    ]},
+    { label: '更早', items: [
+      { id: 'gis-first', title: '水库 GIS 选型：第一轮', date: '11-08' },
+      { id: 'travel-flight', title: '家庭旅行：机票比价', date: '11-07' }
+    ]},
+    { label: 'WECHAT', items: [
+      { id: 'wechat-news', title: '查询今日 AI 领域新技术新闻', date: '11-11', source: '微信' }
+    ]}
+  ],
+
+  chats: {
+    'beijing-hotel': [
+      { role: 'user', text: '下个月去北京培训，酒店有三个选择，帮我看看。' },
+      { role: 'assistant', text: '先看三个约束：预算、通勤、能否开发票。你把三家酒店的名字和价格发我，我列个对比。' },
+      { role: 'user', text: 'A 在培训点旁边，步行 8 分钟，780/晚；B 便宜，520/晚，但要坐 4 站地铁；C 是 980/晚，离得还远。' },
+      { role: 'assistant', text: 'C 可以先排除：超预算 40%，通勤 12km 且无直达。剩下 A 和 B：A 省时间，B 省钱。你更在意早上的时间还是预算？' },
+      { role: 'user', text: '时间吧，但 B 如果能开票也可以考虑。' },
+      { role: 'assistant', text: '那等 B 的协议价；A 我查一下能不能免费取消。两条都确认后就能定。' }
+    ],
+    'beijing-notice': [
+      { role: 'user', text: '培训通知下来了，帮我提取一下住宿要求。' },
+      { role: 'assistant', text: '三条硬要求：步行 30 分钟内、能开增值税发票、11-15 前入住。' }
+    ],
+    'beijing-transport': [
+      { role: 'user', text: '从高铁站到培训点怎么走？' },
+      { role: 'assistant', text: '地铁 4 站加步行 10 分钟，约 35 分钟；打车 20 分钟，早高峰建议地铁。' }
+    ],
+    'error-check': [
+      { role: 'user', text: '这个报错是什么意思？' },
+      { role: 'assistant', text: '把完整报错贴一下。现在只看到最后一行，通常是前面某个调用失败带出来的。' }
+    ],
+    'weekly-template': [
+      { role: 'user', text: '帮我固定一个周报模板。' },
+      { role: 'assistant', text: '建议四块：本周进展、关键数据、遇到的问题、下周计划。每块不超过三条。' }
+    ],
+    'gis-first': [
+      { role: 'user', text: '水库地形复核，无人机和全站仪怎么选？' },
+      { role: 'assistant', text: '先确认精度要求和后期数据流向。如果只是复核，无人机效率高；如果要做施工放样，全站仪更稳。' }
+    ],
+    'travel-flight': [
+      { role: 'user', text: '暑假去昆明，机票什么时候买合适？' },
+      { role: 'assistant', text: '等学校放假时间确定再买；现在订退改成本高。' }
+    ],
+    'loose-1': [
+      { role: 'user', text: '今天这条还没定主题，先随便聊聊。' },
+      { role: 'assistant', text: '聊到第 3 轮、有了摘要之后，我才会判断它属于哪个项目。' }
+    ],
+    'wechat-news': [
+      { role: 'user', text: '查一下今天 AI 领域有什么新技术新闻。' },
+      { role: 'assistant', text: '今天三条：新模型发布、推理成本下降、端侧工具链更新。（原型占位）' }
+    ],
+    'loose-2': [
+      { role: 'user', text: '一个临时问题：YAML 和 JSON 有什么区别？' },
+      { role: 'assistant', text: 'JSON 更严格，适合程序读写；YAML 更好读，适合配置文件。两个都能表达同样的结构。' }
+    ],
+    'oneoff-1': [
+      { role: 'user', text: 'YAML 和 JSON 到底有什么区别？' },
+      { role: 'assistant', text: 'JSON 更严格，适合程序读写；YAML 更好读，适合配置文件。两个都能表达同样的结构。' }
+    ]
+  },
+
+  summaries: {
+    'beijing-hotel': {
+      latest: '范围缩到 A、B，等 B 的协议价确认。',
+      conclusions: ['排除 C：超预算 40%，通勤 12km 无直达。', 'A 胜在距离，B 胜在价格。'],
+      updated: '11-10 21:40',
+      turns: 6
+    },
+    'beijing-notice': {
+      latest: '提取出三条硬性住宿要求。',
+      conclusions: ['步行 30 分钟内、可开票、11-15 前入住。'],
+      updated: '11-09 15:20',
+      turns: 4
+    },
+    'beijing-transport': {
+      latest: '建议早高峰坐地铁。',
+      conclusions: ['地铁约 35 分钟，打车约 20 分钟。'],
+      updated: '11-08 18:05',
+      turns: 4
+    },
+    'gis-first': {
+      latest: '先确认精度要求，再定设备。',
+      conclusions: ['复核用无人机，施工放样用全站仪。'],
+      updated: '11-08 11:30',
+      turns: 4
+    },
+    'travel-flight': {
+      latest: '等放假时间确定再买票。',
+      conclusions: ['现在订退改成本高。'],
+      updated: '11-07 09:10',
+      turns: 4
+    }
+  },
+
+  oneoff: [
+    { id: 'oneoff-1', title: 'YAML 和 JSON 的区别', date: '11-08' }
+  ]
+};
+
+const DEFAULT_CHAT = [
+  { role: 'user', text: '（原型：这条会话的假对话）' },
+  { role: 'assistant', text: '这里会显示真实对话；原型阶段只放占位内容。' }
+];
+
+const DEFAULTS = { view: 'dialog', session: null, project: 'beijing', width: 286 };
+let state = { ...DEFAULTS, expanded: new Set(['__projects', '__loose', '__oneoff']) };
+
+let toastEl = null;
+let toastTimer = null;
+
+const $ = (sel, root = document) => root.querySelector(sel);
+
+/* ---------- 查找 ---------- */
+function findProject(id) { return DATA.projects.find(p => p.id === id); }
+function findSession(id) {
+  for (const p of DATA.projects) {
+    const s = p.sessions.find(x => x.id === id);
+    if (s) return { session: s, project: p };
+  }
+  const loose = DATA.loose.find(x => x.id === id);
+  if (loose) return { session: loose, project: null };
+  const one = DATA.oneoff.find(x => x.id === id);
+  if (one) return { session: one, project: null };
+  for (const g of DATA.native) {
+    const s = g.items.find(x => x.id === id);
+    if (s) return { session: s, project: null };
+  }
+  return { session: { id, title: '（未命名会话）', date: '11-10' }, project: null };
+}
+
+/* ---------- 侧栏 ---------- */
+function projectRow(p) {
+  const open = state.expanded.has(p.id);
+  const selected = state.project === p.id;
+  return `
+    <div class="proj ${p.status === 'closed' ? 'closed' : ''} ${selected ? 'selected' : ''}"
+         data-project-row="${p.id}" data-open-project="${p.id}">
+      <button class="chev" data-toggle="${p.id}" aria-label="${open ? '折叠' : '展开'}"><i class="codicon ${open ? 'codicon-chevron-down' : 'codicon-chevron-right'}"></i></button>
+      <span class="dot ${p.status}"></span>
+      <span class="pname">${p.name}</span>
+      <span class="pcount">${p.sessions.length}</span>
+      <span class="ptime">${p.updated}</span>
+    </div>
+    ${open ? `<div class="sub">${p.sessions.map(s => `
+      <div class="sess ${state.session === s.id && state.view === 'chat' ? 'active' : ''}"
+           data-open-session="${s.id}" data-session-row draggable="true"
+           title="右键：改归属 / 重命名；也可以拖到别的项目">
+        <span class="sname">${s.title}</span>
+        <span class="stime">${s.date}</span>
+      </div>`).join('')}</div>` : ''}
+  `;
+}
+
+function looseGroup() {
+  const open = state.expanded.has('__loose');
+  return `
+    <div class="loose-head" data-toggle="__loose">
+      <span class="panel-dot"></span>
+      <span>待归类</span>
+      <span class="pcount">${DATA.loose.length}</span>
+      <span class="chev"><i class="codicon ${open ? 'codicon-chevron-down' : 'codicon-chevron-right'}"></i></span>
+    </div>
+    ${open ? DATA.loose.map(s => `
+      <div class="sess loose ${state.session === s.id && state.view === 'chat' ? 'active' : ''}"
+           data-open-session="${s.id}" data-session-row draggable="true"
+           title="右键：改归属 / 重命名；也可以拖到项目上">
+        <span class="lead"></span>
+        <span class="sname">${s.title}</span>
+        <span class="stime">${s.date}</span>
+      </div>`).join('') : ''}
+    ${oneoffGroup()}
+  `;
+}
+
+function oneoffGroup() {
+  if (!DATA.oneoff.length) return '';
+  const open = state.expanded.has('__oneoff');
+  return `
+    <div class="loose-head oneoff-head" data-oneoff-head data-toggle="__oneoff">
+      <span class="panel-dot"></span>
+      <span>短问答</span>
+      <span class="pcount">${DATA.oneoff.length}</span>
+      <span class="chev"><i class="codicon ${open ? 'codicon-chevron-down' : 'codicon-chevron-right'}"></i></span>
+    </div>
+    ${open ? DATA.oneoff.map(s => `
+      <div class="sess loose oneoff-row ${state.session === s.id && state.view === 'chat' ? 'active' : ''}"
+           data-open-session="${s.id}" data-session-row draggable="true"
+           title="右键：改归属 / 重命名；也可以拖到项目上">
+        <span class="lead"></span>
+        <span class="sname">${s.title}</span>
+        <span class="stime">${s.date}</span>
+      </div>`).join('') : ''}
+  `;
+}
+
+function nativeGroups() {
+  return DATA.native.map(g => `
+    <div class="ngroup">${g.label}</div>
+    ${g.items.map(s => `
+      <div class="sess native-row ${state.session === s.id && state.view === 'chat' ? 'active' : ''}"
+           data-native-row data-open-session="${s.id}">
+        <span class="sname">${s.title}</span>
+        ${s.source ? `<span class="src">${s.source}</span>` : ''}
+        <span class="stime">${s.date}</span>
+      </div>`).join('')}
+  `).join('');
+}
+
+/* ---------- 对话 ---------- */
+function chatHTML(found) {
+  const { session, project } = found;
+  const messages = DATA.chats[session.id] || DEFAULT_CHAT;
+  const isOneoff = DATA.oneoff.some(x => x.id === session.id);
+  const crumb = project
+    ? `<span class="link" data-open-project="${project.id}">${project.name}</span> / ${session.title}`
+    : `${isOneoff ? '短问答' : '待归类'} / ${session.title}`;
+  const pill = project
+    ? `<span class="pill ok">已归位 · 0.92</span>`
+    : isOneoff
+      ? `<span class="pill">短问答</span>`
+      : `<span class="pill warn">待归类</span>`;
+  const chip = project
+    ? `<button class="summary-chip" data-open-project="${project.id}">本会话摘要已更新 · 3 条结论 · 查看项目页 →</button>`
+    : `<button class="summary-chip" data-action="pending">聊到第 3 轮后自动判断归属 · 了解规则 →</button>`;
+
+  return `
+    <div class="chat-head">
+      <div class="crumb">${crumb}</div>
+      <div class="chat-title">${session.title}</div>
+      <div class="chat-meta">${pill}<span>摘要 11-10 21:40</span><span>·</span><span>6 个来回</span></div>
+    </div>
+    <div class="messages">
+      ${chip}
+      ${messages.map(m => `
+        <div class="msg ${m.role}">
+          <div class="avatar">${m.role === 'user' ? '你' : 'H'}</div>
+          <div class="bubble">${m.text}</div>
+        </div>`).join('')}
+    </div>
+    <div class="composer">
+      <span>继续这个项目…</span>
+      <button class="send" data-action="send" aria-label="发送"><i class="codicon codicon-send"></i></button>
+    </div>
+  `;
+}
+
+/* ---------- 项目页 ---------- */
+function pageHTML(p) {
+  const pg = p.page;
+  return `
+    <div class="page">
+      <button class="back" data-action="back">← 返回对话</button>
+      <div class="page-title-row">
+        <h1 class="page-title">${p.name}</h1>
+        <span class="badge">${p.tag}</span>
+        <span class="status ${p.status}">${p.statusText}</span>
+      </div>
+      <div class="page-meta">最后更新 ${p.updated} · ${p.sessions.length} 条会话</div>
+
+      <div class="latest">
+        <div class="label">最新进展</div>
+        <p>${pg.latest}</p>
+      </div>
+
+      <h2>当前阶段</h2>
+      <p class="p">${pg.stage}</p>
+
+      <h2>结论</h2>
+      <ul class="decisions">
+        ${pg.decisions.map(d => `<li><span class="d">${d.date}</span><span>${d.text}</span></li>`).join('')}
+      </ul>
+      ${pg.rejected.length ? `<div class="rejected">已排除：${pg.rejected.map(r => `${r.name}（${r.reason}）`).join('；')}</div>` : ''}
+
+      <h2>下一步 / 卡点</h2>
+      ${pg.next.length
+        ? `<ul class="next">${pg.next.map(n => `<li><span class="box"></span><span>${n}</span></li>`).join('')}</ul>`
+        : `<p class="p" style="color:var(--muted)">（无）</p>`}
+
+      <h2>相关会话</h2>
+      <div class="related">
+        ${p.sessions.map(s => `
+          <div class="rel" data-open-session="${s.id}">
+            <span class="date">${s.date}</span>
+            <span>${s.title}</span>
+            <span class="go">打开 →</span>
+          </div>`).join('')}
+      </div>
+
+      <div class="notes">
+        <h2>我的备注 <span class="hint">notes.md · 插件不会覆盖</span></h2>
+        <p>${pg.notes || '（还没有备注）'}</p>
+      </div>
+
+      <div class="path">${pg.path}</div>
+    </div>
+  `;
+}
+
+/* ---------- 对话页（原生 Hermes 界面） ---------- */
+function dialogSessionRows() {
+  return DATA.native.map(g => `
+    <div class="dlg-group">${g.label}</div>
+    ${g.items.map(s => `
+      <button class="dlg-sess ${state.session === s.id ? 'on' : ''}" data-open-session="${s.id}">
+        <span class="sname">${s.title}</span>
+        ${s.source ? `<span class="src">${s.source}</span>` : ''}
+        <span class="stime">${s.date}</span>
+      </button>`).join('')}
+  `).join('');
+}
+
+function welcomeHTML() {
+  return `
+    <div class="welcome">
+      <div class="welcome-art"><i class="codicon codicon-sparkle"></i></div>
+      <h2>欢迎使用 Hermes Agent</h2>
+      <p>你想让智能体做些什么？</p>
+      <div class="welcome-composer">
+        <i class="codicon codicon-add"></i>
+        <span class="ph">给 Hermes 一个任务</span>
+        <span class="w-model">deepseek-flash</span>
+        <span class="w-level">Med <i class="codicon codicon-chevron-down"></i></span>
+        <svg class="w-mic" viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="6" y="2" width="4" height="7" rx="2"/><path d="M4 8a4 4 0 0 0 8 0M8 12v2"/></svg>
+        <button class="w-send" data-action="send" title="发送"><i class="codicon codicon-send"></i></button>
+      </div>
+    </div>`;
+}
+
+/* ---------- 渲染 ---------- */
+function render() {
+  const pb = $('#projectBody');
+  const pScroll = pb ? pb.scrollTop : 0;
+  const pOpen = state.expanded.has('__projects');
+  const pt = $('#projectToggle');
+  if (pt) pt.querySelector('.chev').innerHTML = `<i class="codicon ${pOpen ? 'codicon-chevron-down' : 'codicon-chevron-right'}"></i>`;
+
+  $('#projectBody').innerHTML = `
+    <div id="projectsWrap" style="display:${pOpen ? 'block' : 'none'}">
+      ${DATA.projects.map(projectRow).join('')}
+    </div>
+    <div id="otherWrap">${looseGroup()}</div>
+  `;
+  const pc = $('#projectCount');
+  if (pc) pc.textContent = DATA.projects.length;
+
+  // 项目页（整页右栏）
+  const p = state.project ? findProject(state.project) : null;
+  $('#main').innerHTML = p ? pageHTML(p) : '';
+
+  // 对话页：会话列表 + 欢迎/对话
+  const found = state.session ? findSession(state.session) : null;
+  const tabTitle = found ? found.session.title : '无标题对话';
+  const tabsHTML = `<div class="main-tabs"><span class="mtab on">${tabTitle}</span><button class="mtab-plus" data-action="new-dialog" title="新建对话"><i class="codicon codicon-add"></i></button><span class="mtools"><i class="codicon codicon-ellipsis"></i></span></div>`;
+  $('#dialogSessionList').innerHTML = dialogSessionRows();
+  $('#dialogMain').innerHTML = tabsHTML + (found ? chatHTML(found) : welcomeHTML());
+
+  // 视图切换 + 左侧导航高亮
+  $('#dialogView').hidden = state.view !== 'dialog';
+  $('#ledgerView').hidden = state.view !== 'ledger';
+  document.querySelectorAll('[data-nav]').forEach(b => b.classList.toggle('on', b.dataset.nav === state.view));
+
+  const tc = $('#treeCol');
+  if (tc) { tc.style.width = state.width + 'px'; tc.style.minWidth = state.width + 'px'; }
+  document.documentElement.style.setProperty('--sidebar-w', state.width + 'px');
+
+  if (pb) $('#projectBody').scrollTop = pScroll;
+}
+
+/* ---------- 动作 ---------- */
+function openProject(id) {
+  closeFloating();
+  state.view = 'ledger';
+  state.project = id;
+  state.expanded.add(id);
+  render();
+}
+
+function openSession(id) {
+  closeFloating();
+  state.view = 'dialog';
+  state.session = id;
+  render();
+}
+
+function toast(msg, actionLabel, actionFn) {
+  if (toastEl) toastEl.remove();
+  clearTimeout(toastTimer);
+  toastEl = document.createElement('div');
+  toastEl.className = 'toast';
+
+  const text = document.createElement('span');
+  text.textContent = msg;
+  toastEl.appendChild(text);
+
+  if (actionLabel && actionFn) {
+    const btn = document.createElement('button');
+    btn.className = 'act';
+    btn.textContent = actionLabel;
+    btn.addEventListener('click', () => {
+      clearTimeout(toastTimer);
+      if (toastEl) { toastEl.remove(); toastEl = null; }
+      actionFn();
+    });
+    toastEl.appendChild(btn);
+  }
+
+  document.body.appendChild(toastEl);
+  requestAnimationFrame(() => { toastEl.style.opacity = '1'; });
+  toastTimer = setTimeout(() => {
+    if (!toastEl) return;
+    toastEl.style.opacity = '0';
+    setTimeout(() => { if (toastEl) { toastEl.remove(); toastEl = null; } }, 200);
+  }, actionLabel ? 4200 : 1800);
+}
+
+/* ---------- 右键菜单 ---------- */
+function closeFloating() {
+  document.querySelectorAll('.menu, .popover').forEach(el => el.remove());
+}
+
+function showMenu(x, y, projectId) {
+  closeFloating();
+  const el = document.createElement('div');
+  el.className = 'menu';
+  el.dataset.project = projectId;
+  el.innerHTML = `
+    <button data-menu="preview">查看最新进展</button>
+    <button data-menu="open">打开项目页</button>
+    <div class="sep"></div>
+    <button data-menu="move">改归属…</button>
+    <button data-menu="rename">重命名…</button>
+    <button data-menu="merge">合并到其他项目…</button>
+    <div class="sep"></div>
+    <button data-menu="close" class="danger">结项</button>
+  `;
+  document.body.appendChild(el);
+  const r = el.getBoundingClientRect();
+  el.style.left = Math.min(x, window.innerWidth - r.width - 8) + 'px';
+  el.style.top = Math.min(y, window.innerHeight - r.height - 8) + 'px';
+}
+
+function showPreview(projectId, anchor) {
+  closeFloating();
+  const p = findProject(projectId);
+  if (!p) return;
+  const el = document.createElement('div');
+  el.className = 'popover';
+  el.innerHTML = `
+    <div class="pop-head">${p.name}<span class="status ${p.status}">${p.statusText}</span></div>
+    <div class="pop-label">最新进展</div>
+    <p>${p.page.latest}</p>
+    <div class="pop-label">当前阶段</div>
+    <p>${p.page.stage}</p>
+    <div class="pop-foot">最后更新 ${p.updated}<button data-pop-open="${p.id}">打开项目页 →</button></div>
+  `;
+  document.body.appendChild(el);
+  const rect = anchor ? anchor.getBoundingClientRect() : { right: 300, left: 40, top: 120 };
+  let left = rect.right + 8;
+  if (left + 300 > window.innerWidth - 8) left = rect.left - 308;
+  el.style.left = Math.max(8, left) + 'px';
+  el.style.top = Math.max(8, Math.min(rect.top, window.innerHeight - 220)) + 'px';
+}
+
+/* ---------- 会话级：摘要 / 菜单 / 改归属 / 重命名 / 移动 ---------- */
+function sessionSummary(s) {
+  return DATA.summaries[s.id] || {
+    latest: (DATA.chats[s.id] || DEFAULT_CHAT).slice(-1)[0].text,
+    conclusions: ['（原型：这条会话还没有结构化摘要）'],
+    updated: '11-10 21:40',
+    turns: Math.round(((DATA.chats[s.id] || DEFAULT_CHAT).length) / 2)
+  };
+}
+
+function showSessionMenu(x, y, sessionId) {
+  closeFloating();
+  const found = findSession(sessionId);
+  const el = document.createElement('div');
+  el.className = 'menu';
+  el.dataset.session = sessionId;
+  el.innerHTML = `
+    <button data-smenu="open">打开会话</button>
+    <button data-smenu="summary">查看本会话摘要</button>
+    <div class="sep"></div>
+    <button data-smenu="move">改归属…</button>
+    <button data-smenu="rename">重命名…</button>
+    ${found.project ? `<button data-smenu="unfile">移出项目（回到待归类）</button>` : ''}
+    ${DATA.oneoff.some(x => x.id === sessionId) ? `<button data-smenu="unoneoff">移出短问答（回到待归类）</button>` : ''}
+  `;
+  document.body.appendChild(el);
+  const r = el.getBoundingClientRect();
+  el.style.left = Math.min(x, window.innerWidth - r.width - 8) + 'px';
+  el.style.top = Math.min(y, window.innerHeight - r.height - 8) + 'px';
+}
+
+function showSessionPreview(sessionId, anchor) {
+  closeFloating();
+  const found = findSession(sessionId);
+  const s = found.session;
+  const sm = sessionSummary(s);
+  const el = document.createElement('div');
+  el.className = 'popover';
+  el.innerHTML = `
+    <div class="pop-head">${s.title}<span class="status ${found.project ? found.project.status : 'waiting'}">${found.project ? '已归位' : '待归类'}</span></div>
+    <div class="pop-label">近况</div>
+    <p>${sm.latest}</p>
+    <div class="pop-label">结论</div>
+    <ul class="pop-list">${sm.conclusions.map(c => `<li>${c}</li>`).join('')}</ul>
+    <div class="pop-foot">${sm.turns} 个来回 · 更新 ${sm.updated}<button data-pop-session="${s.id}">打开会话 →</button></div>
+  `;
+  document.body.appendChild(el);
+  const rect = anchor ? anchor.getBoundingClientRect() : { right: 300, left: 40, top: 120 };
+  let left = rect.right + 8;
+  if (left + 300 > window.innerWidth - 8) left = rect.left - 308;
+  el.style.left = Math.max(8, left) + 'px';
+  el.style.top = Math.max(8, Math.min(rect.top, window.innerHeight - 240)) + 'px';
+}
+
+function closeDialog() {
+  document.querySelectorAll('.dialog-backdrop').forEach(el => el.remove());
+}
+
+function reassignDialog(sessionId) {
+  closeFloating();
+  closeDialog();
+  const found = findSession(sessionId);
+  const s = found.session;
+  const current = containerOf(sessionId) || '__loose';
+  const el = document.createElement('div');
+  el.className = 'dialog-backdrop';
+  el.dataset.session = sessionId;
+  el.innerHTML = `
+    <div class="dialog" role="dialog">
+      <h3>把「${s.title}」移到</h3>
+      <div class="hint">移动后，两个项目的摘要都会重算。真实版本会保留一次撤销记录。</div>
+      <div class="choices">
+        ${DATA.projects.map(p => `
+          <button class="choice ${current === p.id ? 'on' : ''}" data-move-to="${p.id}">
+            <span class="dot ${p.status}"></span><span>${p.name}</span>
+            <span class="tick">${current === p.id ? '✓' : ''}</span>
+          </button>`).join('')}
+        <button class="choice ${current === '__loose' ? 'on' : ''}" data-move-to="__loose">
+          <span class="dot closed"></span><span>待归类</span>
+          <span class="tick">${current === '__loose' ? '✓' : ''}</span>
+        </button>
+        <button class="choice" data-move-to="__oneoff">
+          <span class="dot closed"></span><span>短问答（不建项目）</span><span class="tick"></span>
+        </button>
+      </div>
+      <div class="dialog-actions"><button data-dialog-cancel>取消</button></div>
+    </div>
+  `;
+  document.body.appendChild(el);
+  el.addEventListener('click', ev => { if (ev.target === el) closeDialog(); });
+}
+
+function renameDialog(sessionId) {
+  closeFloating();
+  closeDialog();
+  const found = findSession(sessionId);
+  const s = found.session;
+  const el = document.createElement('div');
+  el.className = 'dialog-backdrop';
+  el.innerHTML = `
+    <div class="dialog" role="dialog">
+      <h3>重命名会话</h3>
+      <div class="hint">只改台账里的显示名；Hermes 原生列表的标题不变。</div>
+      <input id="renameInput" value="${s.title.replace(/"/g, '&quot;')}" />
+      <div class="dialog-actions">
+        <button data-dialog-cancel>取消</button>
+        <button class="primary" data-rename-save="${s.id}">保存</button>
+      </div>
+    </div>`;
+  document.body.appendChild(el);
+  const input = el.querySelector('#renameInput');
+  input.focus();
+  input.select();
+  input.addEventListener('keydown', ev => { if (ev.key === 'Enter') saveRename(s.id); });
+}
+
+function saveRename(id) {
+  const input = document.querySelector('#renameInput');
+  if (!input) return;
+  const v = input.value.trim();
+  if (!v) return;
+  const found = findSession(id);
+  found.session.title = v;
+  closeDialog();
+  render();
+  toast('已重命名（仅台账显示名）');
+}
+
+function containerOf(sessionId) {
+  for (const p of DATA.projects) {
+    if (p.sessions.some(x => x.id === sessionId)) return p.id;
+  }
+  if (DATA.loose.some(x => x.id === sessionId)) return '__loose';
+  if (DATA.oneoff.some(x => x.id === sessionId)) return '__oneoff';
+  return null;
+}
+
+function labelOf(target) {
+  if (target === '__loose') return '待归类';
+  if (target === '__oneoff') return '短问答';
+  const p = findProject(target);
+  return p ? p.name : target;
+}
+
+function confirmMove(sessionId, target) {
+  closeFloating();
+  closeDialog();
+  const from = containerOf(sessionId);
+  if (from === target) { toast('已经在这个位置了'); return; }
+
+  const found = findSession(sessionId);
+  const el = document.createElement('div');
+  el.className = 'dialog-backdrop';
+  el.dataset.session = sessionId;
+  el.dataset.target = target;
+  el.innerHTML = `
+    <div class="dialog" role="dialog">
+      <h3>移动会话</h3>
+      <div class="move-line">「${found.session.title}」</div>
+      <div class="move-arrow"><b>${from ? labelOf(from) : '未归类'}</b> → <b>${labelOf(target)}</b></div>
+      <div class="hint" style="margin-top:8px">两个项目的摘要都会重算；移动后可以撤销。</div>
+      <div class="dialog-actions">
+        <button data-dialog-cancel>取消</button>
+        <button class="primary" data-confirm-move>移动</button>
+      </div>
+    </div>`;
+  document.body.appendChild(el);
+  el.addEventListener('click', ev => { if (ev.target === el) closeDialog(); });
+}
+
+let lastMove = null;
+
+function moveSession(sessionId, target, record = true) {
+  closeDialog();
+  closeFloating();
+  const from = containerOf(sessionId);
+  const found = findSession(sessionId);
+  const s = found.session;
+
+  if (found.project) found.project.sessions = found.project.sessions.filter(x => x.id !== sessionId);
+  DATA.loose = DATA.loose.filter(x => x.id !== sessionId);
+  DATA.oneoff = DATA.oneoff.filter(x => x.id !== sessionId);
+
+  if (target === '__loose') {
+    DATA.loose.push(s);
+    state.expanded.add('__loose');
+  } else if (target === '__oneoff') {
+    DATA.oneoff.push(s);
+    state.expanded.add('__oneoff');
+  } else {
+    const p = findProject(target);
+    if (p) { p.sessions.push(s); state.expanded.add(target); }
+  }
+
+  render();
+
+  if (record) {
+    lastMove = { sessionId, from };
+    toast('已移动到「' + labelOf(target) + '」', '撤销', undoMove);
+  } else {
+    toast('已撤销移动');
+  }
+}
+
+function undoMove() {
+  if (!lastMove) return;
+  const { sessionId, from } = lastMove;
+  lastMove = null;
+  if (!from) return;
+  moveSession(sessionId, from, false);
+}
+
+/* ---------- 事件 ---------- */
+let suppressClickUntil = 0;
+
+document.addEventListener('click', e => {
+  if (Date.now() < suppressClickUntil) return;
+
+  // 左侧全局导航：对话 / 项目
+  const navBtn = e.target.closest('[data-nav]');
+  if (navBtn) { closeFloating(); closeDialog(); state.view = navBtn.dataset.nav; render(); return; }
+
+  // 0. 会话菜单项
+  const sm = e.target.closest('[data-smenu]');
+  if (sm) {
+    const menu = sm.closest('.menu');
+    const id = menu.dataset.session;
+    const act = sm.dataset.smenu;
+    closeFloating();
+    if (act === 'open') openSession(id);
+    else if (act === 'summary') showSessionPreview(id, document.querySelector(`[data-session-row][data-open-session="${id}"]`));
+    else if (act === 'move') reassignDialog(id);
+    else if (act === 'rename') renameDialog(id);
+    else if (act === 'unfile') confirmMove(id, '__loose');
+    else if (act === 'unoneoff') confirmMove(id, '__loose');
+    return;
+  }
+
+  // 0.1 改归属对话框
+  const mv = e.target.closest('[data-move-to]');
+  if (mv) {
+    const dlg = mv.closest('.dialog-backdrop');
+    confirmMove(dlg.dataset.session, mv.dataset.moveTo);
+    return;
+  }
+
+  // 0.15 确认移动
+  const cm = e.target.closest('[data-confirm-move]');
+  if (cm) {
+    const dlg = cm.closest('.dialog-backdrop');
+    moveSession(dlg.dataset.session, dlg.dataset.target);
+    return;
+  }
+
+  // 0.2 重命名保存 / 取消
+  const rs = e.target.closest('[data-rename-save]');
+  if (rs) { saveRename(rs.dataset.renameSave); return; }
+  if (e.target.closest('[data-dialog-cancel]')) { closeDialog(); return; }
+
+  // 1. 项目菜单项
+  const mi = e.target.closest('[data-menu]');
+  if (mi) {
+    const menu = mi.closest('.menu');
+    const id = menu.dataset.project;
+    const act = mi.dataset.menu;
+    closeFloating();
+    if (act === 'open') openProject(id);
+    else if (act === 'preview') showPreview(id, document.querySelector(`[data-project-row="${id}"]`));
+    else toast('原型：' + mi.textContent.trim() + ' 尚未实现');
+    return;
+  }
+
+  // 2. 浮层里的“打开项目页”
+  const po = e.target.closest('[data-pop-open]');
+  if (po) { openProject(po.dataset.popOpen); return; }
+
+  const ps = e.target.closest('[data-pop-session]');
+  if (ps) { openSession(ps.dataset.popSession); return; }
+
+  // 3. 展开 / 折叠
+  const tg = e.target.closest('[data-toggle]');
+  if (tg) {
+    const id = tg.dataset.toggle;
+    if (state.expanded.has(id)) state.expanded.delete(id);
+    else state.expanded.add(id);
+    render();
+    return;
+  }
+
+  // 4. 打开项目
+  const op = e.target.closest('[data-open-project]');
+  if (op) { openProject(op.dataset.openProject); return; }
+
+  // 5. 打开会话
+  const os = e.target.closest('[data-open-session]');
+  if (os) { openSession(os.dataset.openSession); return; }
+
+  // 6. 其他动作
+  const act = e.target.closest('[data-action]');
+  if (act) {
+    const a = act.dataset.action;
+    if (a === 'back') { state.view = 'dialog'; render(); }
+    else if (a === 'new-dialog') { state.view = 'dialog'; state.session = null; render(); }
+    else if (a === 'reset') { state = { ...DEFAULTS, expanded: new Set(['__projects', '__loose', '__oneoff']) }; render(); }
+    else if (a === 'pending') toast('原型：这里会打开“归类规则”说明');
+    else if (a === 'send') toast('原型：发送未接入，真实版本会继续这条会话');
+    else if (a === 'new') toast('原型：这里会新建一个空项目');
+    else if (a === 'native-module') toast('原型：这是 Hermes 原生模块，插件不改它');
+    else if (a === 'search') toast('原型：搜索项目与会话');
+    else if (a === 'settings') toast('原型：插件设置');
+    return;
+  }
+
+  // 7. 点空白处收起浮层
+  if (!e.target.closest('.menu, .popover')) closeFloating();
+});
+
+document.addEventListener('contextmenu', e => {
+  const row = e.target.closest('[data-project-row]');
+  if (row) {
+    e.preventDefault();
+    showMenu(e.clientX, e.clientY, row.dataset.projectRow);
+    return;
+  }
+  const sess = e.target.closest('[data-session-row]');
+  if (sess && !sess.hasAttribute('data-native-row')) {
+    e.preventDefault();
+    showSessionMenu(e.clientX, e.clientY, sess.dataset.openSession);
+    return;
+  }
+  if (e.target.closest('[data-native-row]')) {
+    e.preventDefault();
+    toast('原型：原生会话行不支持插件右键菜单');
+  }
+});
+
+/* ---------- 拖动会话改归属 ---------- */
+let draggingId = null;
+
+document.addEventListener('dragstart', e => {
+  const sess = e.target.closest('[data-session-row]');
+  if (!sess) return;
+  draggingId = sess.dataset.openSession;
+  sess.classList.add('dragging');
+  e.dataTransfer.effectAllowed = 'move';
+  e.dataTransfer.setData('text/plain', draggingId);
+});
+
+document.addEventListener('dragend', e => {
+  const sess = e.target.closest('[data-session-row]');
+  if (sess) sess.classList.remove('dragging');
+  document.querySelectorAll('.drop-target').forEach(el => el.classList.remove('drop-target'));
+  draggingId = null;
+  suppressClickUntil = Date.now() + 250;
+});
+
+document.addEventListener('dragover', e => {
+  const target = e.target.closest('[data-project-row]') || e.target.closest('.loose-head');
+  if (!target || !draggingId) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'move';
+  document.querySelectorAll('.drop-target').forEach(el => { if (el !== target) el.classList.remove('drop-target'); });
+  target.classList.add('drop-target');
+});
+
+document.addEventListener('dragleave', e => {
+  const target = e.target.closest('[data-project-row]') || e.target.closest('.loose-head');
+  if (target) target.classList.remove('drop-target');
+});
+
+function dropTargetId(target) {
+  if (target.dataset.projectRow) return target.dataset.projectRow;
+  if (target.hasAttribute('data-oneoff-head')) return '__oneoff';
+  return '__loose';
+}
+
+document.addEventListener('drop', e => {
+  const target = e.target.closest('[data-project-row]') || e.target.closest('.loose-head');
+  if (!target) return;
+  e.preventDefault();
+  target.classList.remove('drop-target');
+  const id = e.dataTransfer.getData('text/plain') || draggingId;
+  if (!id) return;
+  confirmMove(id, dropTargetId(target));
+});
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { closeFloating(); closeDialog(); }
+});
+
+window.addEventListener('scroll', closeFloating, true);
+
+/* ---------- 主题切换 ---------- */
+const themeBtn = document.getElementById('themeToggle');
+themeBtn.addEventListener('click', () => {
+  const cur = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+  document.documentElement.dataset.theme = cur;
+  themeBtn.textContent = cur === 'light' ? '切到深色' : '切到浅色';
+});
+
+/* ---------- 控制条 ---------- */
+const widthRange = document.getElementById('widthRange');
+const widthVal = document.getElementById('widthVal');
+widthRange.addEventListener('input', () => {
+  state.width = Number(widthRange.value);
+  widthVal.textContent = state.width;
+  document.documentElement.style.setProperty('--sidebar-w', state.width + 'px');
+});
+
+/* ---------- 启动 ---------- */
+render();
+</script>
+</body>
+</html>
