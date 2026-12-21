@@ -1,4 +1,4 @@
-# project-ledger 需求基准（v0.5）
+# project-ledger 需求基准（v0.6）
 
 > 这是开发基准。实现和本文冲突时，先改文档，再改代码。
 
@@ -153,7 +153,7 @@
 
 ## 7. 技术形态
 
-- 统一插件包：`plugin.yaml` + `__init__.py`（`register(ctx)` 注册插件 hook）+ `dashboard/plugin_api.py` + `desktop/plugin.js` + 捆绑 `SKILL.md`。
+- 统一插件包：`plugin.yaml` + `__init__.py`（`register(ctx)` 注册插件 hook）+ `dashboard/plugin_api.py` + `dashboard/manifest.json` + `desktop/plugin.js` + 捆绑 `SKILL.md`。`dashboard/manifest.json` 必须写 `"api": "plugin_api.py"`（`"tab": {"hidden": true}` 不建网页面板），否则 Dashboard 插件发现拿不到 `_api_file`，`/api/plugins/project-ledger/*` 不会挂载，`ctx.rest` 一律 404（2026-12-21 沙盒实测确认）。统一包的桌面半会被 Electron 自动复制到 `<root>/desktop-plugins/<name>/`，但带 `.hermes-package.json` 标记 ⇒ 桌面端 `defaultEnabled=false`（opt-in），需在「Capabilities ▸ Plugins」打开一次（决策存渲染进程 localStorage `hermes.desktop.pluginDecisions.v2`）。
 - 界面落点用插件 SDK 的两个贡献：`sidebar.nav`（`SIDEBAR_NAV_AREA`：label「项目」、codicon、path `/project-ledger`）+ `routes`（`ROUTES_AREA`：同 path 的整页）。两壳通用：新版默认壳里是左侧全局导航栏按钮 + 整页（盖在对话上，对话保持挂载）；经典壳里是侧栏导航行 + 工作区整页。2026-12-17 隔离沙箱实测通过（新版壳：全局导航栏出现「项目」入口，点开整页）。原 `panes` + `dock: { pane: 'sessions', pos: 'center' }` 只进经典壳的「会话 / 机器人」tab 条，新版壳不显示（无此条），阶段 3 不采用。
 - 项目页的镜像对话走插件 SDK 的网关通道：历史读 `host.request('session.history', { session_id })`、发给同一条会话用 `host.request('prompt.submit', { session_id, text })`、回复流用 `host.onEvent`（`message.start` / `message.delta` / `message.complete`，带 `session_id`）。不复制会话、不写 `state.db`。2026-12-21 隔离沙箱实测通过（新版壳、临时 `HERMES_HOME`、mock 模型）：`session.history` 直接传存储 id（`local-<hash>`，当前版本 runtime id 与存储 id 同一串）可读，冷/热会话都行；发消息前先 `host.request('session.resume', { session_id })`（幂等、实测约 60ms、不切换当前显示的会话），再 `prompt.submit`（返回 `status: 'queued'` + `submission_id`）；回复流事件带同一个 `session_id`：`message.start`（`turn_id`）、`message.delta`（`text` 可能为 null = 分段边界，另有 `turn_id`/`segment`/`offset`）、`message.complete`（`text` / `status`: complete / error / interrupted）；同会话还夹杂 `thinking.delta` / `session.info` / `session.usage` / `agent.step`，忽略即可。插件发出的 turn 会同步渲染在原生「对话」页（同一条 `state.db` 会话，行数随之增长）。
 - 引擎写成独立 Python 包 + 命令行，阶段 1 不依赖界面就能跑。
@@ -183,7 +183,7 @@
 | 0.6 | 新版壳对齐：SPEC 落点更新 + mockup v3 | 确认新版壳里「项目」入口、项目页和镜像对话方案 | 完成（mockup v3：入口 + 286px 项目树 + 项目详情 + 镜像对话） |
 | 1 | 引擎 CLI：`ingest --days 7 --dry-run`、`list`、`show` | 生成 5–10 个项目页；抽查 10 条分类错 ≤ 2；手改不被覆盖 | 完成（已验收；tag `v0.1`） |
 | 2 | 自动触发 + 每日校对 | 在隔离 profile 中聊 3 轮出摘要，聊 8 轮会更新；重启不丢 | 完成（隔离 profile：hook 实测、项目页自动刷新、cron 调度） |
-| 3 | 项目页 + 右键 + 项目树 + 镜像对话（导航入口 + 整页） | 隔离沙箱（新版默认壳）验证：导航栏有「项目」入口 → 点开整页；项目树/项目页/右键卡片 1 秒内/改 notes 同步；点会话留在项目页显示镜像对话、能发消息看回复；经典壳也可用 | 未开始（前置验证通过 2026-12-21：新版壳入口 + 整页可用；镜像对话三通道实测通过） |
+| 3 | 项目页 + 右键 + 项目树 + 镜像对话（导航入口 + 整页） | 隔离沙箱（新版默认壳）验证：导航栏有「项目」入口 → 点开整页；项目树/项目页/右键卡片 1 秒内/改 notes 同步；点会话留在项目页显示镜像对话、能发消息看回复；经典壳也可用 | 代码完成，待验收（2026-12-21 沙盒通过：两壳入口 + 整页、项目树、项目页渲染、notes 保存、右键「查看最新进展」卡、镜像对话读历史 + 发消息 + 流式回复、改归属 + 撤销；未做：移动后重算项目摘要；未测：拖拽、重命名、合并、搜索、新建会话、在「对话」中打开） |
 | 4 | 打包、README、自检、GitHub + 主 profile 受控上线验收 | 空白环境按 README 装一遍能跑；主 profile 备份后启用，一次性会话验收，失败可回滚 | 未开始 |
 
 阶段 1 结束就是 v0.1，命令行可用；阶段 3 结束才是完整界面。
@@ -228,10 +228,11 @@
 - 2026-12-17：界面落点对齐新版默认壳（方案 A）。Hermes 自 2026-11-30 起默认界面为 portal 新版壳（当前 v1.0.6+236），原经典壳的「会话 / 机器人」tab 条不再是默认界面。隔离沙箱实测：`panes` + `dock: { pane: 'sessions', pos: 'center' }` 在新版壳不显示；`sidebar.nav` + `routes` 在新版壳可用（左侧全局导航栏出现「项目」入口，点开整页）。据此更新 §0、§1 #9/#11、§7、§9（新增阶段 0.6）；§6 界面行为待 mockup v3 确认后重写。本条取代上一条「阶段 3 按原方案（新增 tab）实现」的结论。
 - 2026-12-17：v0.4 mockup v3 确认，重写 §6 并新增镜像对话（方案 A：简化对话窗）。确认点：①「项目」入口在左侧全局导航「收件箱」下方；②项目页 = 左 286px 项目树 + 右项目详情；③项目树顶部保留「新建会话」「搜索会话」；④点会话不再跳回「对话」页，留在项目页右栏显示该会话的对话，和「对话」页是同一条会话、互为镜像。阶段 3 只做简化对话窗（看历史、发消息、看回复）；工具卡片/审批/附件/排队列入 §10 不做。§7 补镜像对话的 SDK 通道；§9 把阶段 0.6 标完成、阶段 3 产出与验收补上镜像对话。
 - 2026-12-21：阶段 3 镜像对话通道前置验证通过（隔离沙箱，新版默认壳，临时 `HERMES_HOME` + mock 模型 + 探针插件）。实测：①存储 id = runtime id（`local-<hash>`），`session.history` 直接传存储 id 可读（冷/热会话都返回 `messages`，每条带 `role`/`text`/`row_id`/`timestamp`）；②`session.resume` 传存储 id 返回快照（`session_id` 同串、含 `messages`），幂等且不改变当前显示的会话；③`prompt.submit` 返回 `status: 'queued'`，`message.start` → `message.delta` → `message.complete` 事件均带同一 `session_id`；④插件发的 turn 同步出现在原生「对话」页，`state.db` 同一会话行数从 4 增至 6。阶段 3 按此写 UI。`plugin.yaml` 的 `requires_hermes` 同步调到 `>=1.0.6`。
+- 2026-12-21：阶段 3 代码落地（`dashboard/plugin_api.py` + `dashboard/manifest.json` + `ledger/ui.py`（界面聚合与手动操作，无 FastAPI 依赖）+ `desktop/plugin.js`；`store.SessionEntry` 增 `display_name` 字段支持台账内重命名）。沙盒 e2e 结果（隔离 `HERMES_HOME` + 临时 `PROJECT_LEDGER_DATA_ROOT` + mock 模型，新版壳为主、经典壳验证入口）：导航栏「项目」→ 整页；项目树（项目/待归类/短问答/会话行/计数/状态点/时间）渲染；项目页 README 渲染、notes 编辑保存写入 `notes.md`；项目行右键菜单 +「查看最新进展」浮卡；点会话留在项目页显示镜像对话（历史 + 发消息 + `MOCKREPLY-2` 流式回复，`state.db` 同步落行）；会话右键「改归属…」→ 待归类写 `manual=true` + toast「撤销」还原到原项目；经典壳侧栏出现「项目」行并打开同一整页。发现：Dashboard 插件 API 挂载依赖 `dashboard/manifest.json` 的 `api` 字段（缺它 `ctx.rest` 404）；统一包桌面半默认 opt-in，需在 Capabilities ▸ Plugins 开启。未完成：移动会话后重算原/新项目摘要（§6）；未覆盖测试：拖拽移动、重命名、合并、搜索、新建会话、在「对话」中打开。
 
 ## 13. 版本管理
 
-- 文档版本：`v0.5`（2026-12-21）。产品版本：阶段 1 为 `v0.1`；阶段 3 完整界面后再定 `v0.2` / `v1.0`。
+- 文档版本：`v0.6`（2026-12-21）。产品版本：阶段 1 为 `v0.1`；阶段 3 完整界面后再定 `v0.2` / `v1.0`。
 - 需求或阶段计划变化：先改 `SPEC.md` → 在 §12 记录日期、变更和原因 → 再改代码；文档与实现分开提交，提交信息标明阶段。
 - 本地里程碑 tag：
   - `v0.1` → 阶段 1 引擎验收（`91f6a60`）
