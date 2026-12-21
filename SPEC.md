@@ -1,4 +1,4 @@
-# project-ledger 需求基准（v0.8）
+# project-ledger 需求基准（v0.9）
 
 > 这是开发基准。实现和本文冲突时，先改文档，再改代码。
 
@@ -13,7 +13,7 @@
 | 1 | 覆盖范围 | 只处理 Hermes 自己的会话（桌面 / CLI / 微信都写进 `state.db`）；不接 ChatGPT、Claude |
 | 2 | 层级 | 两层：项目 → 会话；“工作 / 生活”是项目标签，不建目录 |
 | 3 | 归属 | 一条会话归一个主项目；可手动改；不自动拆会话 |
-| 4 | 回填 | 处理最近 7 天内有活动的会话（按最后活动时间，不是开始时间） |
+| 4 | 回填 | 处理最近 7 天内有活动的会话（按最后活动时间，不是开始时间）；**不自动跑**：首次打开项目页时横幅给出会话数与预计模型调用次数，用户点「一键回填」才执行（也可点「不用了」以后不再提示） |
 | 5 | 摘要节奏 | 你发第 3 条消息时首次生成；之后每 5 个来回或空闲 10 分钟刷新 |
 | 6 | 项目摘要 | 会话摘要增量合并；每天校对一次去重 |
 | 7 | 新建项目 | 高置信度自动建；模糊的先问你 |
@@ -127,11 +127,11 @@
 - 触发状态不新增文件：用 `summaries/<session_id>.json` 的 `user_messages_covered` 与 `updated_at`、以及 `sessions.json` 是否已有条目判断。
 - 插件入口 `__init__.py` 的 `register(ctx)` 注册 `post_llm_call`；回调只把 `session_id` 交给后台线程，后台调用 `ledger.trigger.handle_hook_payload`。**不要求用户手改 `config.yaml` 的 `hooks:` 块**；安装并启用插件后由 Hermes 自动加载。
 - `hooks/project-ledger-hook.py` 与 `ledger.cli hook --detach` 保留为开发/无插件时的备用入口；两者最终都调用同一套 `trigger`。
-- `ledger tick --idle-minutes 10` 负责空闲刷新；`ledger daily` 负责每日校对；两者都可由 Hermes cron 调度。
+- `ledger tick --idle-minutes 10` 负责空闲刷新；`ledger daily` 负责每日校对；插件启用（`register(ctx)`）时自动写这两个 cron 脚本到 `<HERMES_HOME>/scripts/` 并建好同名 Hermes cron 任务（`--no-agent`，不调模型；已存在就跳过）。插件卸载/禁用时删掉插件根目录的 `.active` 标记，脚本看到标记不在立即退出。
 - 每天一次定时校对（默认凌晨 3 点）：去重、补更新时间、修正状态；执行第 4 节的短会话兜底规则。
 - 加文件锁，防止两个触发同时跑。
 - 失败只写日志，**不打断对话**；不因摘要失败影响正常聊天。
-- 每次调用有 token 上限；不做全量历史回填。
+- 每次调用有 token 上限；不做全量历史回填（7 天回填见 §1 #4：用户点确认后运行，进度写 `ui-state.json`，后台线程执行摘要 → 归类 → 项目页）。
 
 ## 6. 界面行为
 
@@ -148,6 +148,7 @@
 - 重命名只改台账里的显示名，不改 `state.db` 中 Hermes 原生列表的标题。
 - “查看最新进展”：小浮层只显示最新进展、当前阶段、更新时间。
 - **项目详情（右列）**：渲染 `README.md` + `notes.md`；编辑写入 `notes.md`；底部显示 README 路径。
+- **首次回填横幅**：右栏顶部（项目页与未选项目时都显示，镜像对话视图不显示）。内容：最近 7 天有 N 条历史会话还没入账、预计约 M 次模型调用（摘要 / 归类 / 项目页明细），按钮「一键回填」「不用了」。运行中显示「正在回填：摘要 3/12」等进度（2 秒轮询），完成后 toast 汇总并刷新项目树；失败或超过 10 分钟没有进度更新（上次被打断）时重新显示横幅并附原因。点「不用了」写 `ui-state.json` 的 `backfill.dismissed`，以后不再提示。
 - **原生保留**：新版默认壳的左侧全局导航（对话 / 智能体 / 连接 / Hermes Market / 资源库 / 例行任务 / 收件箱 / 通知 / 设置）与「对话」页（对话面板 + 对话区）完全不改；「项目」是新增的导航入口，点开才进整页。
 - **视觉**：沿用当前壳的原生视觉 token 与组件（新版壳按 `mockup-v3.html` 的深/浅色与新壳排版；经典壳沿用原 28px tab 条口径）；不引入第二套视觉语言。
 - 已知限制：原生「对话」列表（新版壳的智能体/对话面板）加不了自定义右键菜单，也不支持把原生会话行拖进项目；拖拽和自定义菜单只在项目页的项目树里。
@@ -158,6 +159,7 @@
 - 界面落点用插件 SDK 的两个贡献：`sidebar.nav`（`SIDEBAR_NAV_AREA`：label「项目」、codicon、path `/project-ledger`）+ `routes`（`ROUTES_AREA`：同 path 的整页）。两壳通用：新版默认壳里是左侧全局导航栏按钮 + 整页（盖在对话上，对话保持挂载）；经典壳里是侧栏导航行 + 工作区整页。2026-12-17 隔离沙箱实测通过（新版壳：全局导航栏出现「项目」入口，点开整页）。原 `panes` + `dock: { pane: 'sessions', pos: 'center' }` 只进经典壳的「会话 / 机器人」tab 条，新版壳不显示（无此条），阶段 3 不采用。
 - 项目页的镜像对话走插件 SDK 的网关通道：历史读 `host.request('session.history', { session_id })`、发给同一条会话用 `host.request('prompt.submit', { session_id, text })`、回复流用 `host.onEvent`（`message.start` / `message.delta` / `message.complete`，带 `session_id`）。不复制会话、不写 `state.db`。2026-12-21 隔离沙箱实测通过（新版壳、临时 `HERMES_HOME`、mock 模型）：`session.history` 直接传存储 id（`local-<hash>`，当前版本 runtime id 与存储 id 同一串）可读，冷/热会话都行；发消息前先 `host.request('session.resume', { session_id })`（幂等、实测约 60ms、不切换当前显示的会话），再 `prompt.submit`（返回 `status: 'queued'` + `submission_id`）；回复流事件带同一个 `session_id`：`message.start`（`turn_id`）、`message.delta`（`text` 可能为 null = 分段边界，另有 `turn_id`/`segment`/`offset`）、`message.complete`（`text` / `status`: complete / error / interrupted）；同会话还夹杂 `thinking.delta` / `session.info` / `session.usage` / `agent.step`，忽略即可。插件发出的 turn 会同步渲染在原生「对话」页（同一条 `state.db` 会话，行数随之增长）。
 - 引擎写成独立 Python 包 + 命令行，阶段 1 不依赖界面就能跑。
+- 安装即用：`ledger/autosetup.py` 在 `register(ctx)` 里写 `<HERMES_HOME>/scripts/ledger-tick.sh`、`ledger-daily.sh`（内容带 `.active` 标记检查），调 Hermes 的 `cron.jobs.create_job` + 调度登记建两条 `--no-agent` 任务（同名已存在就跳过）；`ctx.on_unload` 删 `.active`。7 天回填在 `ledger/backfill.py`（`plan_backfill` 只读预估、`run_backfill` 后台执行摘要→归类→项目页），进度与「是否提示过」写 `~/HermesProjects/ui-state.json` 的 `backfill` 键（`ledger store.write_ui_state` 原子写），接口 `GET/POST /backfill`、`POST /backfill/dismiss`。
 - 模型调用统一走 `ledger/llm.py` 的 `complete(prompt)`：命令行和 shell hook 都是独立进程，拿不到 `ctx`，从 `config.yaml` 的 `model` 段解析 provider / `base_url` / `api_mode`，密钥取 `key_env` 指向的环境变量或 `$HERMES_HOME/.env`；插件界面里发起的调用可换成 `ctx.llm.complete()`，只改这一个文件。不内置 API key。
 - `plugin.yaml` 写 `requires_hermes`，锁定最低版本（当前 Hermes v1.0.6+236，2026.9.24；阶段 3 开工时把 `requires_hermes` 调到 `>=1.0.6`）。
 - 仓库名 `project-ledger`，仓库根目录就是插件根目录；MIT 许可证。
@@ -186,6 +188,7 @@
 | 2 | 自动触发 + 每日校对 | 在隔离 profile 中聊 3 轮出摘要，聊 8 轮会更新；重启不丢 | 完成（隔离 profile：hook 实测、项目页自动刷新、cron 调度） |
 | 3 | 项目页 + 右键 + 项目树 + 镜像对话（导航入口 + 整页） | 隔离沙箱（新版默认壳）验证：导航栏有「项目」入口 → 点开整页；项目树/项目页/右键卡片 1 秒内/改 notes 同步；点会话留在项目页显示镜像对话、能发消息看回复；经典壳也可用 | 完成（已验收 2026-12-21；tag `stage3-complete`：沙盒覆盖两壳入口 + 整页、项目树、项目页、notes 保存、右键菜单全部项 + 浮卡、镜像对话读历史 + 发消息 + 流式回复、改归属 + 撤销、重命名（会话只改台账显示名）、搜索、合并、拖拽移动 + 确认框、移动后重算项目页、在「对话」中打开、新建会话；项目页打开约 81ms、右键菜单约 35ms） |
 | 4 | 打包、README、自检、GitHub + 主 profile 受控上线验收 | 空白环境按 README 装一遍能跑；主 profile 备份后启用，一次性会话验收，失败可回滚 | 完成（已验收 2026-12-21；tag `v0.2`）：README 重写、Windows 文件锁、捆绑 SKILL、版本 0.2.0（后续 0.2.1 修复实机反馈）、git 历史邮箱清理；已推 `https://github.com/JRedfish/project-ledger`（public，7 个 tag 同推）；空白环境按 README 从 GitHub clone → `hermes plugins enable` → `hermes plugins validate` 通过 → 用 clone 跑沙盒 e2e 全通过；主 profile 已备份、已安装并启用；**hook 已在主 profile 真实数据上验证（2026-12-21 02:18：本会话 `local-cf4c49f…` 生成摘要 → 归类到 `project-ledger-dev`（置信度 0.97）→ `project-ledger-dev/README.md` 02:19 重写，相关会话列入本会话），只读打开 `state.db`**；重启后 gateway 02:47:04 挂载 `/api/plugins/project-ledger/`；用户在 **Hermes Market ▸ 插件** 打开 Project Ledger（桌面半）后侧栏出现「项目」入口并可打开项目页；失败回滚：`hermes plugins disable project-ledger` + 恢复备份（README 有步骤） |
+| 5 | 安装即用：启用插件自动配置 cron + 首次打开项目页的「一键回填」 | 空白/临时 HERMES_HOME 启用插件后 `<HERMES_HOME>/scripts/` 两个脚本与两条 cron 任务自动出现、重复启用不重复建、脚本在插件禁用后直接退出；项目页横幅给出会话数与预计调用次数，点「一键回填」后台完成摘要→归类→项目页并刷新界面；点「不用了」不再出现；全量单测通过 | 完成（已验收 2026-12-21；tag `v0.3`）：沙盒 e2e 通过——自动建脚本与两条 cron（`no_agent=True`、`*/5 * * * *` / `0 3 * * *`）、`.active` 存在；横幅「最近 7 天有 1 条历史会话还没入账，预计约 2 次模型调用（摘要 1 次 + 归类 1 次 + 项目页每个项目 1 次）」+「一键回填」「不用了」；点「不用了」写 `ui-state.json` 后横幅消失；重置后点「一键回填」→ toast「回填完成：摘要 1 条，归类 1 条，项目页 1 个」、`ui-state` `status=done` 无错误、`probe-project/README.md` 含 MOCKPAGE、项目树刷新出现新项目；console/pageErrors 空。回归：阶段 3 沙盒 e2e 54s 全通过（选择器改为文本匹配「在「对话」中打开」以适配 0.2.2 React 岛） |
 
 阶段 1 结束就是 v0.1，命令行可用；阶段 3 结束才是完整界面。
 
@@ -238,10 +241,13 @@
 - 2026-12-21：用户实机反馈（Obsidian 待优化点）修复，版本 0.2.1：①深色模式下「搜索会话」框和「我的备注」输入框是白底、占位字看不清——根因是插件 CSS 用了 `--ui-bg-input`（固定 `#fcfcfc`，不随主题变），改用 `--ui-bg-secondary` 并加统一 `::placeholder` 颜色；②项目页「0 条会话」时不显示摘要——查因：`debate-ai-transformation` 在 `sessions.json` 里没有任何归属会话，关联会话「准备AI转型辩论赛反方六辩」（`local-4331f822…`，11-26 活跃）早于 7 天窗口从没入账，不是显示 bug；用 `summarize --session` + `assign` + `pages --project` 补录，并在项目页把空态文案改成“还没有关联会话…把会话拖进来/改归属后自动生成”；③项目树「项目」标题行右侧加一键折叠/展开全部项目按钮（`collapse-all`/`expand-all`）。沙盒 e2e 增断言：折叠全部 3→2→3 行；搜索框背景为半透明主题色（非纯白）；回归全通过。
 - 2026-12-21：镜像对话正文改用原生 Markdown 渲染（用户反馈：项目页镜像对话里表格显示成原始竖线文本），版本 0.2.2：助手消息正文改由 SDK 的 `MessageTextContent` 渲染（与「对话」页同一渲染器），表格/标题层级/有序无序列表/引用/代码块正常；实现上加 React 岛 `MirrorChatView`（订阅 nanostores `chatVmAtom`，`mountLedger` 的 `publishChat()` 每次 render 推送视图模型，覆盖在右栏上层、`left` 跟随树宽），消息区滚动、输入框（IME 安全 Enter 发送）、发送失败回填草稿都在 React 侧；头部/气泡/输入框样式和 `← 返回项目页` / `在「对话」中打开 ↗` 不变；正文容器加 `data-slot="aui_assistant-message-content"` 让原生 `aui-md` 排版规则生效（`.pl-msg-body.pl-msg-md` 用更高优先级保住气泡内边距）。沙盒 e2e（`~/dev/project-ledger-testdata/mirror-md-e2e-20261221`）实测：插入一条含表格/列表/代码块的助手消息 → 镜像对话出现 `.aui-md table`（表头 时间/动作/一句话任务，无 `|---` 残留）、`pre`、`li` 2 项，发送 `U2-MIRROR` → 收到 `MOCKREPLY-2` 且 `state.db` 落行，返回项目页 React 岛卸载、项目页恢复；console/pageErrors 为空。工具调用卡片/审批/状态栏仍不做（走「对话」页）。
 - 2026-12-21：阶段 4 收尾发布（文档版本 v0.8，标题同步）。统一产品版本 0.2.2：`ledger/__init__.py` 与 `dashboard/manifest.json` 从 0.2.1 对齐到 0.2.2（此前 0.2.2 只改了 `plugin.yaml`）。自检：159 个单测通过、`node --check desktop/plugin.js` 通过、`hermes plugins validate .` 通过。打里程碑 tag `v0.2`（阶段 4 验收完成、发布版本 0.2.2），推送 `main` 与 `v0.2` 到 GitHub；主 profile 插件目录同步这两处版本文件。主 profile 的 `tick` / `daily` cron 与 7 天回填仍待单独确认，不在本次发布内。
+- 2026-12-21：阶段 5 开工（安装即用，用户选定方案 A：自动建 cron + 回填要用户点确认）。决定：①插件 `register(ctx)` 自动写 `<HERMES_HOME>/scripts/ledger-tick.sh`、`ledger-daily.sh`（脚本先检查插件根 `.active` 标记）并用 `cron.jobs.create_job(no_agent=True, script=…)` + 调度登记建 `project-ledger tick` / `project-ledger daily`（同名跳过；`cron.plugin_api.ensure_named_job` 不接受 script，所以走 `cron.scheduler.create_job_with_scheduler_registration`，失败只记日志）；`ctx.on_unload` 删 `.active`，禁用后脚本直接退出；空 profile 不自动回填。②`ledger/backfill.py`：`plan_backfill` 只读预估（摘要 / 归类 / 项目页调用次数；无项目时归类=1 次聚类，有项目时按未入账会话数逐条稳态归类）、`run_backfill` 后台线程执行摘要→归类（无项目走 `classify.cluster` + `apply_to_store`，有项目走 `classify.classify_session`）→`trigger.refresh_project_page`，每步写 `ui-state.json` 的 `backfill`（`status/phase/done/total/errors…`，10 分钟无更新视为 interrupted）。③接口 `GET /backfill`（plan + state + show + running）、`POST /backfill`（单飞，后台线程）、`POST /backfill/dismiss`；④界面右栏顶部横幅：提示会话数/预计调用数，「一键回填」「不用了」，运行中 2 秒轮询进度，完成后 toast + 刷新项目树与当前项目页；镜像对话视图不显示。⑤`store.Store` 增 `ui-state.json` 读写（原子写、坏文件当空）。版本升 0.3.0；README 安装段改为「装完即用」，手动 cron 步骤降级为 fallback。
+- 2026-12-21：阶段 5 自检：`python3 -m unittest discover -s tests` 180 个通过（新增 `test_autosetup.py`、`test_backfill.py`、`test_store.UiStateTest`、`test_plugin` 的 autosetup / on_unload 用例）；`node --check desktop/plugin.js` 通过。临时 HERMES_HOME 用 Hermes 自己的 bootstrap 环境跑 `autosetup.setup()`：两个脚本写入、两条 cron 任务建成（`no_agent=True`、`deliver=local`、`script=ledger-tick.sh/ledger-daily.sh`、表达式正确），第二次调用 skipped 不重复；生成的 `ledger-tick.sh` 在 `.active` 存在时运行退出 0、删掉标记后直接退出且不写任何日志（禁用后不再调模型）。
+- 2026-12-21：阶段 5 验收（tag `v0.3`）。沙盒 e2e（`~/dev/project-ledger-testdata/backfill-e2e-20261221`，隔离 `HERMES_HOME` + mock 模型，46.9s）：①gateway 加载插件后 `scripts/ledger-daily.sh|ledger-tick.sh`、`cron/jobs.json` 两条任务（`no_agent=True`、schedule 正确）、插件根 `.active` 均自动出现；②打开「项目」页横幅文案「最近 7 天有 1 条历史会话还没入账，预计约 2 次模型调用（摘要 1 次 + 归类 1 次 + 项目页每个项目 1 次）」；③点「不用了」→ 横幅消失、`ui-state.json` `backfill.dismissed=true`；④删除 ui-state 重载后横幅重现，点「一键回填」→ toast「回填完成：摘要 1 条，归类 1 条，项目页 1 个」、`ui-state.backfill.status=done`（`summary_done=1 classified=1 pages=1 errors=[]`）、`probe-project/README.md` 生成含 MOCKPAGE、项目树出现「探针项目」；console/pageErrors 为空。回归：阶段 3 沙盒 e2e 修正 React 岛按钮选择器（`[data-act="open-chat-page"]` → 文本「在「对话」中打开」）后 54s 全通过。
 
 ## 13. 版本管理
 
-- 文档版本：`v0.8`（2026-12-21）。产品版本：阶段 1 为 `v0.1`；阶段 3 完整界面后再定 `v0.2` / `v1.0`（当前 `v0.2.2`）。
+- 文档版本：`v0.9`（2026-12-21）。产品版本：阶段 1 为 `v0.1`；阶段 3 完整界面后再定 `v0.2` / `v1.0`（当前 `v0.3.0`，阶段 5 验收后打 `v0.3`）。
 - 需求或阶段计划变化：先改 `SPEC.md` → 在 §12 记录日期、变更和原因 → 再改代码；文档与实现分开提交，提交信息标明阶段。
 - 本地里程碑 tag（2026-12-21 重写提交邮箱后哈希已变，以下为新哈希）：
   - `v0.1` → 阶段 1 引擎验收（`32a5f6a`）

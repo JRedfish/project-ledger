@@ -2,7 +2,7 @@
 
 Turn Hermes conversations into project pages with living summaries.
 
-Status: **v0.2** — stage 3 accepted (desktop project page + mirrored chat). The agreed baseline is in [`SPEC.md`](SPEC.md).
+Status: **v0.3** — release 0.2.2 accepted; adds install-time auto setup (cron jobs + backfill banner). The agreed baseline is in [`SPEC.md`](SPEC.md).
 
 ## What it does
 
@@ -41,35 +41,31 @@ Status: **v0.2** — stage 3 accepted (desktop project page + mirrored chat). Th
 
 5. The sidebar now shows **项目** below 收件箱. Click it to open the project page.
 
+That's it — the rest configures itself:
+
+- On enable the plugin writes two small cron scripts into `<HERMES_HOME>/scripts/` (`ledger-tick.sh`, `ledger-daily.sh`) and creates two `--no-agent` cron jobs (**project-ledger tick** every 5 minutes, **project-ledger daily** at 03:00). Existing jobs with the same names are left alone; creating the jobs never calls the model.
+- On first open of the **项目** page, a banner shows how many sessions from the last 7 days are not filed yet and how many model calls a backfill will take. Click **一键回填** to summarize → file → generate project pages in the background (or **不用了** to hide the banner). Backfill is never run silently.
+
 Data lives outside the plugin at `~/HermesProjects/` (override with the `PROJECT_LEDGER_DATA_ROOT` environment variable). Back that folder up if you care about it.
 
-## Scheduled maintenance (optional)
+## Scheduled maintenance (automatic, manual fallback)
 
-The plugin refreshes summaries on every reply; two light cron jobs cover idle sessions and the daily reconcile. Put the script files under `<HERMES_HOME>/scripts/` (a cron `--script` is always a file under that folder):
+The plugin refreshes summaries on every reply; the two cron jobs above cover idle sessions and the daily reconcile. They run scripts under `<HERMES_HOME>/scripts/` with `--no-agent` (no model call unless there is work to do). The scripts exit immediately when the plugin is disabled (the plugin deletes its `.active` marker on unload).
 
-`~/.hermes/scripts/ledger-tick.sh`
-
-```bash
-#!/bin/bash
-set -euo pipefail
-cd "$HOME/.hermes/plugins/project-ledger"
-exec /usr/bin/env python3 -m ledger.cli tick --idle-minutes 10 --quiet
-```
-
-`~/.hermes/scripts/ledger-daily.sh`
-
-```bash
-#!/bin/bash
-set -euo pipefail
-cd "$HOME/.hermes/plugins/project-ledger"
-exec /usr/bin/env python3 -m ledger.cli daily --quiet
-```
-
-Then register the jobs:
+If auto-creation failed (for example an older Hermes without `cron.plugin_api`), create them by hand — same names, same scripts:
 
 ```bash
 hermes cron create '*/5 * * * *' --name 'project-ledger tick'  --deliver local --no-agent --script ledger-tick.sh
 hermes cron create '0 3 * * *'   --name 'project-ledger daily' --deliver local --no-agent --script ledger-daily.sh
+```
+
+A manual script is just:
+
+```bash
+#!/bin/bash
+set -euo pipefail
+cd "$HOME/.hermes/plugins/project-ledger"
+exec /usr/bin/env python3 -m ledger.cli tick --idle-minutes 10 --quiet   # or: daily --quiet
 ```
 
 ## CLI (works without the desktop app)
@@ -108,8 +104,12 @@ Summaries and project pages call the model configured in `~/.hermes/config.yaml`
 
 ```bash
 hermes plugins disable project-ledger          # stop hook + API, keep files/data
+hermes cron remove 'project-ledger tick'       # optional: drop the two cron jobs
+hermes cron remove 'project-ledger daily'
 mv ~/.hermes/plugins/project-ledger /tmp/      # remove the code
 ```
+
+Disabling the plugin deletes its `.active` marker, so the two cron jobs (if you keep them) exit immediately and never call the model. The scripts live in `<HERMES_HOME>/scripts/`.
 
 Nothing in Hermes core or `state.db` is modified, so rollback is just disabling the plugin. Data in `~/HermesProjects/` survives a reinstall.
 

@@ -28,6 +28,7 @@ python3 -m ledger.cli daily --quiet                  # 每日校对（供 cron �
 
 ## 规矩
 
+- 插件的 `tick` / `daily` 定时任务、`<HERMES_HOME>/scripts/ledger-tick.sh` / `ledger-daily.sh` 在启用插件时自动建好，不用手配；禁用插件会删 `.active` 标记，脚本随即直接退出。最近 7 天旧会话的回填在「项目」页顶部横幅点「一键回填」（先在界面里看预计调用次数，别静默跑）。
 - **不要改 `notes.md`**：那是用户手写的；只有用户明确要求时才改它。
 - 用户手动归属过的会话（`sessions.json` 里 `manual: true`）不要覆盖；自动分类要跳过。
 - 模型调用统一走 `config.yaml` 的 `model` 段（需要 `default` / `provider` / `base_url` / `api_mode: chat_completions` / `key_env`，密钥在环境变量或 `$HERMES_HOME/.env`）；不内置 API key。

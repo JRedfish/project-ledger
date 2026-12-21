@@ -8,3 +8,5 @@ venv/
 
 # Runtime data should live outside this repo. Ignore it just in case.
 HermesProjects/
+# 插件启用时写的运行标记（cron 脚本靠它判断是否继续跑）
+.active
