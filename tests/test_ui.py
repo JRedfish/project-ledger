@@ -103,6 +103,15 @@ class UiTestCase(unittest.TestCase):
         with self.assertRaises(store.StoreError):
             ui.set_project_status(self.store, "gis", "waiting")
 
+    def test_set_project_tags_switches_work_life(self):
+        ui.set_project_tags(self.store, "housing", ["life"])
+        self.assertEqual(self.store.get_project("housing").tags, ["life"])
+        status_before = self.store.get_project("housing").status
+        self.assertEqual(status_before, "active")
+        with self.assertRaises(store.StoreError):
+            ui.set_project_tags(self.store, "housing", ["travel"])
+        self.assertEqual(self.store.get_project("housing").tags, ["life"])
+
     def test_merge_projects_moves_sessions_and_closes_source(self):
         result = ui.merge_projects(self.store, "gis", "housing")
         self.assertEqual(result["moved"], 0)

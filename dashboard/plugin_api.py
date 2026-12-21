@@ -96,6 +96,18 @@ def post_status(slug: str, body: StatusBody):
         raise HTTPException(status_code=400, detail=str(exc))
 
 
+class TagsBody(BaseModel):
+    tags: list[str] = []
+
+
+@router.post("/project/{slug}/tags")
+def post_tags(slug: str, body: TagsBody):
+    try:
+        return ledger_ui.set_project_tags(_store(), slug, body.tags)
+    except StoreError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
 class MergeBody(BaseModel):
     into: str = ""
 

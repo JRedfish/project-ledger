@@ -17,6 +17,7 @@ from .store import BUCKETS, PROJECT_STATUSES, SessionEntry, Store, StoreError
 
 STATUS_LABEL = {"active": "进行中", "done": "已结项"}
 BUCKET_LABEL = {"pending": "待归类", "one_off": "短问答"}
+PROJECT_TAGS = ("work", "life")
 
 _EMPTY_TITLE = "(无标题)"
 _DATE_ONLY = re.compile(r"^\d{4}-(\d{2}-\d{2})[T ](\d{2}:\d{2})")
@@ -168,6 +169,20 @@ def set_project_status(store: Store, slug: str, status: str) -> Dict[str, Any]:
     if status not in PROJECT_STATUSES:
         raise StoreError("未知项目状态：{}".format(status))
     updated = store.set_project_status(slug, status)
+    return {"ok": True, "project": updated.to_dict()}
+
+
+def set_project_tags(store: Store, slug: str, tags: List[str]) -> Dict[str, Any]:
+    """项目「改归属」= 切工作/生活标签（工作=work，生活=life）。"""
+
+    project = store.get_project(slug)
+    if project is None:
+        raise StoreError("没有这个项目：{}".format(slug))
+    cleaned = [tag for tag in dict.fromkeys(tags or []) if tag]
+    unknown = [tag for tag in cleaned if tag not in PROJECT_TAGS]
+    if unknown:
+        raise StoreError("不认识的标签：{}".format(", ".join(unknown)))
+    updated = store.upsert_project(slug, project.name, status=project.status, tags=cleaned)
     return {"ok": True, "project": updated.to_dict()}
 
 

@@ -521,6 +521,12 @@ function mountLedger(root, ctx) {
     if (state.view.slug === slug) await loadProject(slug)
   }
 
+  async function setProjectTags(slug, tags) {
+    await ctx.rest(`/project/${encodeURIComponent(slug)}/tags`, { method: 'POST', body: { tags } })
+    await loadTree()
+    if (state.view.slug === slug) await loadProject(slug)
+  }
+
   async function mergeProject(slug, into) {
     const result = await ctx.rest(`/project/${encodeURIComponent(slug)}/merge`, { method: 'POST', body: { into } })
     await loadTree()
@@ -734,6 +740,7 @@ function mountLedger(root, ctx) {
       <button data-menu="preview">查看最新进展</button>
       <button data-menu="open">打开项目页</button>
       <div class="sep"></div>
+      <button data-menu="tags">改归属…</button>
       <button data-menu="rename">重命名…</button>
       <button data-menu="merge">合并到其他项目…</button>
       <div class="sep"></div>
@@ -746,6 +753,7 @@ function mountLedger(root, ctx) {
       closeFloating()
       if (action === 'open') await loadProject(slug)
       if (action === 'preview') await showProjectPreview(slug)
+      if (action === 'tags') showProjectTagDialog(project)
       if (action === 'rename') {
         showPromptDialog({
           title: `重命名「${project.name}」`, value: project.name, hint: '只改台账里的项目名',
@@ -920,6 +928,34 @@ function mountLedger(root, ctx) {
     })
   }
 
+  function showProjectTagDialog(project) {
+    const current = (project.tags || [])[0] || ''
+    const choices = [{ id: 'work', label: '工作' }, { id: 'life', label: '生活' }]
+    const backdrop = dialogShell(`
+      <h3>把「${esc(project.name)}」归到</h3>
+      <div class="hint">工作 / 生活 是项目标签，不建目录。</div>
+      <div class="pl-choices">${choices.map(choice => `
+        <button class="pl-choice${current === choice.id ? ' on' : ''}" data-tag="${choice.id}">
+          <span>${choice.label}</span><span class="pl-tick">${current === choice.id ? '✓' : ''}</span>
+        </button>`).join('')}
+      </div>
+      <div class="pl-dialog-actions"><button class="pl-btn" data-cancel>取消</button></div>`)
+    const cancel = backdrop.querySelector('[data-cancel]')
+    if (cancel) cancel.addEventListener('click', () => backdrop.remove())
+    backdrop.addEventListener('click', async event => {
+      const button = event.target.closest ? event.target.closest('[data-tag]') : null
+      if (!button) return
+      const tag = button.getAttribute('data-tag')
+      backdrop.remove()
+      try {
+        await setProjectTags(project.slug, [tag])
+        toast(tag === 'work' ? '已归到「工作」' : '已归到「生活」')
+      } catch (error) {
+        toast(`保存失败：${(error && error.message) || error}`)
+      }
+    })
+  }
+
   function showMergeDialog(project) {
     const targets = (state.tree.projects || []).filter(other => other.slug !== project.slug)
     if (!targets.length) {
@@ -1052,8 +1088,9 @@ function mountLedger(root, ctx) {
     if (act === 'open-chat-page') {
       const sessionId = state.chat.sessionId
       if (!sessionId) return
-      try { await host.openSession(sessionId) } catch (error) { toast(`打开失败：${(error && error.message) || error}`); return }
-      host.navigate('/')
+      // openSession 自己会把路由切到这条会话（/…sessionId）；不要再 navigate('/')，
+      // 否则会回到「新对话」草稿页。
+      try { await host.openSession(sessionId) } catch (error) { toast(`打开失败：${(error && error.message) || error}`) }
       return
     }
     if (act === 'save-notes') {
