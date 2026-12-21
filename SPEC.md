@@ -236,10 +236,11 @@
 - 2026-12-21：主 profile hook 实测通过（未重启网关即生效，因为 `hermes plugins enable` 会热加载 hooks）。上一轮回复结束后 hook 处理了本会话 `local-cf4c49f2fd14a097176c7889deeb3fde509e1ae3e000536ea30dc9777153ca07`：`summaries/<sid>.json` 生成（覆盖 4 条用户消息）、`sessions.json` 写入 `bucket=project, project=project-ledger-dev, confidence=0.97, manual=false`、`project-ledger-dev/README.md` 于 02:19:07 重写（最新进展/当前阶段/结论/下一步 来自模型，相关会话列出本会话）；`state.db` 只读未改。gateway `31290` 仍在运行（未重启），插件 API 路由挂载与桌面半开关待重启后在 UI 复核。
 - 2026-12-21：主 profile 重启后验收完成：gateway 新进程 26205，02:47:04 日志出现 `Mounted plugin API routes: /api/plugins/project-ledger/`；清掉改名后残留的旧桌面半副本（`~/.hermes/desktop-plugins/project-ledger.old-20261221` 与 dev profile 里的 `.old-20261221`）；用户在 Hermes Market ▸ 插件打开 Project Ledger 后侧栏出现「项目」入口，阶段 4 收尾。另修正入口说明：桌面半开关在 **Hermes Market ▸ 插件**（设置 ▸ 插件 只列有设置页的插件；那页底部「管理插件」也能跳到同一页）。
 - 2026-12-21：用户实机反馈（Obsidian 待优化点）修复，版本 0.2.1：①深色模式下「搜索会话」框和「我的备注」输入框是白底、占位字看不清——根因是插件 CSS 用了 `--ui-bg-input`（固定 `#fcfcfc`，不随主题变），改用 `--ui-bg-secondary` 并加统一 `::placeholder` 颜色；②项目页「0 条会话」时不显示摘要——查因：`debate-ai-transformation` 在 `sessions.json` 里没有任何归属会话，关联会话「准备AI转型辩论赛反方六辩」（`local-4331f822…`，11-26 活跃）早于 7 天窗口从没入账，不是显示 bug；用 `summarize --session` + `assign` + `pages --project` 补录，并在项目页把空态文案改成“还没有关联会话…把会话拖进来/改归属后自动生成”；③项目树「项目」标题行右侧加一键折叠/展开全部项目按钮（`collapse-all`/`expand-all`）。沙盒 e2e 增断言：折叠全部 3→2→3 行；搜索框背景为半透明主题色（非纯白）；回归全通过。
+- 2026-12-21：镜像对话正文改用原生 Markdown 渲染（用户反馈：项目页镜像对话里表格显示成原始竖线文本），版本 0.2.2：助手消息正文改由 SDK 的 `MessageTextContent` 渲染（与「对话」页同一渲染器），表格/标题层级/有序无序列表/引用/代码块正常；实现上加 React 岛 `MirrorChatView`（订阅 nanostores `chatVmAtom`，`mountLedger` 的 `publishChat()` 每次 render 推送视图模型，覆盖在右栏上层、`left` 跟随树宽），消息区滚动、输入框（IME 安全 Enter 发送）、发送失败回填草稿都在 React 侧；头部/气泡/输入框样式和 `← 返回项目页` / `在「对话」中打开 ↗` 不变；正文容器加 `data-slot="aui_assistant-message-content"` 让原生 `aui-md` 排版规则生效（`.pl-msg-body.pl-msg-md` 用更高优先级保住气泡内边距）。沙盒 e2e（`~/dev/project-ledger-testdata/mirror-md-e2e-20261221`）实测：插入一条含表格/列表/代码块的助手消息 → 镜像对话出现 `.aui-md table`（表头 时间/动作/一句话任务，无 `|---` 残留）、`pre`、`li` 2 项，发送 `U2-MIRROR` → 收到 `MOCKREPLY-2` 且 `state.db` 落行，返回项目页 React 岛卸载、项目页恢复；console/pageErrors 为空。工具调用卡片/审批/状态栏仍不做（走「对话」页）。
 
 ## 13. 版本管理
 
-- 文档版本：`v0.7`（2026-12-21）。产品版本：阶段 1 为 `v0.1`；阶段 3 完整界面后再定 `v0.2` / `v1.0`（当前 `v0.2.1`）。
+- 文档版本：`v0.8`（2026-12-21）。产品版本：阶段 1 为 `v0.1`；阶段 3 完整界面后再定 `v0.2` / `v1.0`（当前 `v0.2.2`）。
 - 需求或阶段计划变化：先改 `SPEC.md` → 在 §12 记录日期、变更和原因 → 再改代码；文档与实现分开提交，提交信息标明阶段。
 - 本地里程碑 tag（2026-12-21 重写提交邮箱后哈希已变，以下为新哈希）：
   - `v0.1` → 阶段 1 引擎验收（`32a5f6a`）

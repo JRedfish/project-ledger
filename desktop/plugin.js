@@ -8,9 +8,14 @@
  *
  * 纯 ESM js（无 JSX）：运行时插件只允许 import @hermes/plugin-sdk 和 react*。
  */
-import { useEffect, useRef } from 'react'
-import { jsx } from 'react/jsx-runtime'
-import { host, ROUTES_AREA, SIDEBAR_NAV_AREA } from '@hermes/plugin-sdk'
+import { useEffect, useRef, useState } from 'react'
+import { jsx, jsxs } from 'react/jsx-runtime'
+import { atom, host, MessageTextContent, ROUTES_AREA, SIDEBAR_NAV_AREA, useValue } from '@hermes/plugin-sdk'
+
+/* 镜像对话的视图模型：mountLedger（命令式）每次 render 写这个 atom，MirrorChatView 订阅渲染。
+   助手正文交给 SDK 的 MessageTextContent —— 和「对话」页同一个 Markdown 渲染器（表格/列表/代码块）。 */
+const chatVmAtom = atom(null)
+let chatBridge = null
 
 const ROUTE = '/project-ledger'
 const NAV_CODICON = 'project'
@@ -201,6 +206,12 @@ const CSS = `
 .pl-path{ margin-top:18px; color:var(--ui-text-quaternary,#7c8290); font-size:11.5px; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }
 
 .pl-chat{ display:flex; flex-direction:column; height:100%; min-height:0; }
+/* 镜像对话由 React 岛渲染（MirrorChatView）：覆盖在右栏上，左侧留给命令式的项目树。 */
+.pl-chat-react{ position:absolute; top:0; right:0; bottom:0; z-index:4; background:var(--ui-bg-editor,#14161c); }
+.pl-msg-body.pl-msg-md{ padding:8px 12px 10px; line-height:1.5; }
+.pl-msg-md .aui-md{ width:100%; min-width:0; }
+.pl-msg-md .aui-md > :first-child{ margin-top:0; }
+.pl-msg-md .aui-md > :last-child{ margin-bottom:0; }
 .pl-chat-head{ flex:0 0 auto; display:flex; align-items:center; gap:10px; padding:14px 20px 10px;
   border-bottom:1px solid var(--ui-stroke-tertiary,rgba(255,255,255,.09)); }
 .pl-chat-title{ font-weight:600; font-size:14px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -215,7 +226,6 @@ const CSS = `
 .pl-msg-body{ padding:8px 12px; border-radius:10px; line-height:1.65; white-space:normal; word-break:break-word; }
 .pl-msg.user .pl-msg-body{ background:var(--ui-bg-secondary,rgba(255,255,255,.07)); white-space:pre-wrap; }
 .pl-msg.assistant .pl-msg-body{ background:var(--ui-bg-card,rgba(255,255,255,.03)); border:1px solid var(--ui-stroke-quaternary,rgba(255,255,255,.06)); }
-.pl-msg.assistant .pl-msg-body p{ margin:3px 0; }
 .pl-msg.pending .pl-msg-body{ color:var(--ui-text-secondary,#c3c7d1); }
 .pl-msg-err{ color:var(--ui-danger,#e06c75); font-size:12.5px; }
 .pl-composer{ flex:0 0 auto; display:flex; gap:8px; align-items:flex-end; padding:10px 20px 16px;
@@ -363,8 +373,6 @@ function mountLedger(root, ctx) {
       resumed: false
     }
     state.draft = ''
-    const oldInput = $('[data-role="chat-input"]')
-    if (oldInput) oldInput.value = ''
     closeFloating()
     schedule()
     try {
@@ -376,7 +384,6 @@ function mountLedger(root, ctx) {
     }
     state.chat.loading = false
     schedule()
-    scrollChatToBottom(true)
   }
 
   function normalizeHistory(result) {
@@ -394,18 +401,15 @@ function mountLedger(root, ctx) {
   }
 
   /* ── 镜像对话：发送 + 事件流 ── */
-  async function sendChat() {
+  async function sendChat(explicitText) {
     const chat = state.chat
-    const text = (state.draft || '').trim()
-    if (!text || chat.busy || !chat.sessionId) return
+    const text = (typeof explicitText === 'string' ? explicitText : state.draft || '').trim()
+    if (!text || chat.busy || !chat.sessionId) return false
     chat.busy = true
     chat.error = ''
     state.draft = ''
-    const inputEl = $('[data-role="chat-input"]')
-    if (inputEl) inputEl.value = ''
     chat.messages.push({ role: 'user', text, rowId: null })
     schedule()
-    scrollChatToBottom(true)
     try {
       if (!chat.resumed) {
         await host.request('session.resume', { session_id: chat.sessionId })
@@ -415,9 +419,10 @@ function mountLedger(root, ctx) {
     } catch (error) {
       chat.error = `发送失败：${(error && error.message) || error}`
       chat.busy = false
-      state.draft = text
       schedule()
+      return false
     }
+    return true
   }
 
   async function onGatewayEvent(event) {
@@ -428,7 +433,6 @@ function mountLedger(root, ctx) {
     if (event.type === 'message.start') {
       chat.pending = { text: '', turnId: payload.turn_id || null }
       schedule()
-      scrollChatToBottom(false)
       return
     }
     if (event.type === 'message.delta') {
@@ -436,7 +440,6 @@ function mountLedger(root, ctx) {
         if (!chat.pending) chat.pending = { text: '', turnId: payload.turn_id || null }
         chat.pending.text += payload.text
         schedule()
-        scrollChatToBottom(false)
       }
       return
     }
@@ -455,7 +458,6 @@ function mountLedger(root, ctx) {
         chat.error = `本轮出错：${payload.error || payload.text || '未知错误'}`
       }
       schedule()
-      scrollChatToBottom(false)
       loadTree()
     }
   }
@@ -623,47 +625,28 @@ function mountLedger(root, ctx) {
   }
 
   /* ── 渲染：右栏 ── */
-  function chatMsgsHtml() {
-    const chat = state.chat
-    const bubbles = chat.messages.map(message => {
-      const body = message.role === 'user' ? esc(message.text) : mdToHtml(message.text)
-      return `<div class="pl-msg ${message.role}">
-        <div class="pl-msg-role">${message.role === 'user' ? '你' : 'Hermes'}</div>
-        <div class="pl-msg-body">${body}</div>
-      </div>`
-    }).join('')
-    const pending = chat.pending
-      ? `<div class="pl-msg assistant pending">
-          <div class="pl-msg-role">Hermes</div>
-          <div class="pl-msg-body">${chat.pending.text ? mdToHtml(chat.pending.text) : '…'}</div>
-        </div>`
-      : ''
-    const loading = chat.loading ? '<div class="pl-search-note">读取历史消息…</div>' : ''
-    const empty = !chat.loading && !chat.messages.length && !chat.pending ? '<div class="pl-search-note">这条会话还没有消息。</div>' : ''
-    const error = chat.error ? `<div class="pl-msg-err">${esc(chat.error)}</div>` : ''
-    return `${loading}${bubbles}${pending}${empty}${error}`
-  }
-
-  function chatHtml() {
+  /* 把当前镜像对话状态推给 React 岛（MirrorChatView 订阅 chatVmAtom）。 */
+  function publishChat() {
+    if (state.view.type !== 'chat') {
+      if (chatVmAtom.get() !== null) chatVmAtom.set(null)
+      return
+    }
     const chat = state.chat
     const found = findSession(state.tree, chat.sessionId)
-    const projectName = (state.view.slug && (findProject(state.tree, state.view.slug) || { name: state.view.slug }).name) || (found && found.project ? found.project.name : '')
-    return `<div class="pl-chat">
-      <div class="pl-chat-head">
-        <button class="pl-linkbtn" data-act="back-project">← 返回项目页</button>
-        <div style="min-width:0">
-          <div class="pl-chat-title">${esc(chat.title || '')}</div>
-          <div class="pl-chat-meta">同一条会话 · 与「对话」页镜像${projectName ? ' · ' + esc(projectName) : ''}</div>
-        </div>
-        <span class="pl-spacer"></span>
-        <button class="pl-linkbtn" data-act="open-chat-page">在「对话」中打开 ↗</button>
-      </div>
-      <div class="pl-msgs" data-role="msgs">${chatMsgsHtml()}</div>
-      <div class="pl-composer">
-        <textarea data-role="chat-input" placeholder="继续这条会话…（Enter 发送，Shift+Enter 换行）" rows="1">${esc(state.draft)}</textarea>
-        <button class="pl-btn primary" data-act="send-chat" ${chat.busy ? 'disabled' : ''}>${chat.busy ? '…' : '发送'}</button>
-      </div>
-    </div>`
+    const projectName =
+      (state.view.slug && (findProject(state.tree, state.view.slug) || { name: state.view.slug }).name) ||
+      (found && found.project ? found.project.name : '')
+    chatVmAtom.set({
+      sessionId: chat.sessionId,
+      title: chat.title || '',
+      projectName: projectName || '',
+      left: state.treeWidth,
+      loading: Boolean(chat.loading),
+      error: chat.error || '',
+      busy: Boolean(chat.busy),
+      messages: chat.messages.map(message => ({ role: message.role, text: message.text })),
+      pending: chat.pending ? { text: chat.pending.text || '' } : null
+    })
   }
 
   function projectHtml() {
@@ -693,35 +676,14 @@ function mountLedger(root, ctx) {
   function render() {
     treeEl.innerHTML = treeHtml()
     if (state.view.type === 'chat') {
-      const existing = detailEl.querySelector('.pl-chat')
-      if (!existing) {
-        detailEl.innerHTML = chatHtml()
-        return
-      }
-      // 流式更新：只重画消息区，输入框保持焦点与草稿
-      const box = detailEl.querySelector('[data-role="msgs"]')
-      if (box) {
-        const stick = box.scrollHeight - box.scrollTop - box.clientHeight < 120
-        box.innerHTML = chatMsgsHtml()
-        if (stick) box.scrollTop = box.scrollHeight
-      }
-      const titleEl = detailEl.querySelector('.pl-chat-title')
-      if (titleEl) titleEl.textContent = state.chat.title || ''
-      const sendBtn = detailEl.querySelector('[data-act="send-chat"]')
-      if (sendBtn) {
-        sendBtn.disabled = Boolean(state.chat.busy)
-        sendBtn.textContent = state.chat.busy ? '…' : '发送'
-      }
+      // 对话视图由 React 岛（MirrorChatView）画在右栏上；这里只清空命令式的详情区并推状态。
+      if (detailEl.firstChild) detailEl.innerHTML = ''
+      publishChat()
       return
     }
+    publishChat()
     if (state.notesDirty && detailEl.querySelector('[data-role="notes"]')) return
     detailEl.innerHTML = projectHtml()
-  }
-
-  function scrollChatToBottom(force) {
-    const box = $('[data-role="msgs"]')
-    if (!box) return
-    if (force || box.scrollHeight - box.scrollTop - box.clientHeight < 120) box.scrollTop = box.scrollHeight
   }
 
   /* ── 浮层：菜单 / 浮卡 / 弹窗 / toast ── */
@@ -1044,6 +1006,25 @@ function mountLedger(root, ctx) {
     toastTimer = setTimeout(() => el.remove(), actionLabel ? 4200 : 1800)
   }
 
+  /* ── 镜像对话的两个跳转（命令式按钮和 React 岛共用） ── */
+  async function backToProject() {
+    const slug = state.view.slug
+    if (slug) await loadProject(slug)
+    else {
+      state.view = { type: 'empty' }
+      state.detail = null
+      schedule()
+    }
+  }
+
+  async function openInNativeChat() {
+    const sessionId = state.chat.sessionId
+    if (!sessionId) return
+    // openSession 自己会把路由切到这条会话（/…sessionId）；不要再 navigate('/')，
+    // 否则会回到「新对话」草稿页。
+    try { await host.openSession(sessionId) } catch (error) { toast(`打开失败：${(error && error.message) || error}`) }
+  }
+
   /* ── 事件 ── */
   const onClick = async event => {
     const target = event.target
@@ -1089,26 +1070,12 @@ function mountLedger(root, ctx) {
       host.navigate('/')
       return
     }
-    if (act === 'send-chat') {
-      await sendChat()
-      return
-    }
     if (act === 'back-project') {
-      const slug = state.view.slug
-      if (slug) await loadProject(slug)
-      else {
-        state.view = { type: 'empty' }
-        state.detail = null
-        schedule()
-      }
+      await backToProject()
       return
     }
     if (act === 'open-chat-page') {
-      const sessionId = state.chat.sessionId
-      if (!sessionId) return
-      // openSession 自己会把路由切到这条会话（/…sessionId）；不要再 navigate('/')，
-      // 否则会回到「新对话」草稿页。
-      try { await host.openSession(sessionId) } catch (error) { toast(`打开失败：${(error && error.message) || error}`) }
+      await openInNativeChat()
       return
     }
     if (act === 'save-notes') {
@@ -1161,20 +1128,12 @@ function mountLedger(root, ctx) {
       saveNotesTimer = setTimeout(() => { if (state.notesDirty) saveNotes({ silent: true }) }, 900)
       return
     }
-    if (role === 'chat-input') state.draft = target.value
   }
 
   const onKeyDown = event => {
     const target = event.target
     if (!target || !target.getAttribute) return
     const role = target.getAttribute('data-role')
-    if (role === 'chat-input') {
-      if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
-        event.preventDefault()
-        sendChat()
-      }
-      return
-    }
     if (role === 'notes' && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
       event.preventDefault()
       saveNotes()
@@ -1231,6 +1190,7 @@ function mountLedger(root, ctx) {
     const next = Math.min(MAX_TREE_WIDTH, Math.max(MIN_TREE_WIDTH, resizing.startWidth + (event.clientX - resizing.startX)))
     state.treeWidth = Math.round(next)
     treeCol.style.width = `${state.treeWidth}px`
+    if (state.view.type === 'chat') publishChat()
   }
   const onResizeUp = () => {
     if (!resizing) return
@@ -1258,6 +1218,11 @@ function mountLedger(root, ctx) {
   ]
 
   /* —— 初次加载 + 定时刷新 —— */
+  chatBridge = {
+    send: text => sendChat(text),
+    back: () => backToProject(),
+    open: () => openInNativeChat()
+  }
   loadTree()
   const timer = setInterval(() => {
     if (document.visibilityState === 'visible' && state.view.type !== 'chat' && !state.notesDirty) loadTree()
@@ -1265,6 +1230,8 @@ function mountLedger(root, ctx) {
 
   return function dispose() {
     disposed = true
+    chatBridge = null
+    chatVmAtom.set(null)
     clearInterval(timer)
     clearTimeout(toastTimer)
     clearTimeout(saveNotesTimer)
@@ -1291,13 +1258,165 @@ function mountLedger(root, ctx) {
 
 let activeCtx = null
 
+/* 镜像对话视图：订阅 chatVmAtom（mountLedger 每次 render 写），画在右栏上层。
+   消息正文用 SDK 的 MessageTextContent —— 和「对话」页同一个 Markdown 渲染器。 */
+function MirrorChatView() {
+  const vm = useValue(chatVmAtom)
+  const [draft, setDraft] = useState('')
+  const msgsRef = useRef(null)
+  const stickRef = useRef(true)
+  const sessionRef = useRef('')
+
+  const sessionId = vm ? vm.sessionId : ''
+  useEffect(() => {
+    if (!sessionId || sessionRef.current === sessionId) return
+    sessionRef.current = sessionId
+    stickRef.current = true
+    setDraft('')
+  }, [sessionId])
+
+  useEffect(() => {
+    const box = msgsRef.current
+    if (box && stickRef.current) box.scrollTop = box.scrollHeight
+  }, [vm])
+
+  if (!vm) return null
+
+  const submit = () => {
+    const text = draft.trim()
+    if (!text || vm.busy || !chatBridge) return
+    setDraft('')
+    const result = chatBridge.send(text)
+    if (result && typeof result.then === 'function') {
+      result.then(ok => { if (ok === false) setDraft(text) })
+    }
+  }
+
+  const onKeyDown = event => {
+    if (event.key !== 'Enter' || event.shiftKey) return
+    if (event.nativeEvent && (event.nativeEvent.isComposing || event.keyCode === 229)) return
+    event.preventDefault()
+    submit()
+  }
+
+  const onScroll = () => {
+    const box = msgsRef.current
+    if (!box) return
+    stickRef.current = box.scrollHeight - box.scrollTop - box.clientHeight < 120
+  }
+
+  const assistantBody = (text, key) =>
+    jsx(
+      'div',
+      {
+        className: 'pl-msg-body pl-msg-md',
+        'data-slot': 'aui_assistant-message-content',
+        children: jsx(MessageTextContent, { media: false, text })
+      },
+      key
+    )
+
+  const rows = []
+  if (vm.loading) rows.push(jsx('div', { className: 'pl-search-note', children: '读取历史消息…' }, 'loading'))
+  vm.messages.forEach((message, index) => {
+    rows.push(
+      jsxs(
+        'div',
+        {
+          className: `pl-msg ${message.role}`,
+          children: [
+            jsx('div', { className: 'pl-msg-role', children: message.role === 'user' ? '你' : 'Hermes' }, 'role'),
+            message.role === 'user'
+              ? jsx('div', { className: 'pl-msg-body', children: message.text }, 'body')
+              : assistantBody(message.text, 'body')
+          ]
+        },
+        `m${index}`
+      )
+    )
+  })
+  if (vm.pending) {
+    rows.push(
+      jsxs(
+        'div',
+        {
+          className: 'pl-msg assistant pending',
+          children: [
+            jsx('div', { className: 'pl-msg-role', children: 'Hermes' }, 'role'),
+            vm.pending.text
+              ? assistantBody(vm.pending.text, 'body')
+              : jsx('div', { className: 'pl-msg-body', children: '…' }, 'body')
+          ]
+        },
+        'pending'
+      )
+    )
+  }
+  if (!vm.loading && !vm.messages.length && !vm.pending) {
+    rows.push(jsx('div', { className: 'pl-search-note', children: '这条会话还没有消息。' }, 'empty'))
+  }
+  if (vm.error) rows.push(jsx('div', { className: 'pl-msg-err', children: vm.error }, 'err'))
+
+  return jsxs('div', {
+    className: 'pl-chat pl-chat-react',
+    style: { left: `${vm.left || 0}px` },
+    children: [
+      jsxs('div', {
+        className: 'pl-chat-head',
+        children: [
+          jsx('button', { type: 'button', className: 'pl-linkbtn', onClick: () => chatBridge && chatBridge.back(), children: '← 返回项目页' }),
+          jsxs('div', {
+            style: { minWidth: 0 },
+            children: [
+              jsx('div', { className: 'pl-chat-title', children: vm.title || '' }),
+              jsx('div', {
+                className: 'pl-chat-meta',
+                children: '同一条会话 · 与「对话」页镜像' + (vm.projectName ? ' · ' + vm.projectName : '')
+              })
+            ]
+          }),
+          jsx('span', { className: 'pl-spacer' }),
+          jsx('button', { type: 'button', className: 'pl-linkbtn', onClick: () => chatBridge && chatBridge.open(), children: '在「对话」中打开 ↗' })
+        ]
+      }),
+      jsx('div', { className: 'pl-msgs', 'data-role': 'msgs', ref: msgsRef, onScroll, children: rows }),
+      jsxs('div', {
+        className: 'pl-composer',
+        children: [
+          jsx('textarea', {
+            'data-role': 'chat-input',
+            rows: 1,
+            placeholder: '继续这条会话…（Enter 发送，Shift+Enter 换行）',
+            value: draft,
+            onChange: event => setDraft(event.target.value),
+            onKeyDown
+          }),
+          jsx('button', {
+            type: 'button',
+            className: 'pl-btn primary',
+            disabled: vm.busy,
+            onClick: submit,
+            children: vm.busy ? '…' : '发送'
+          })
+        ]
+      })
+    ]
+  })
+}
+
 function LedgerPage() {
   const hostRef = useRef(null)
   useEffect(() => {
     if (!hostRef.current || !activeCtx) return undefined
     return mountLedger(hostRef.current, activeCtx)
   }, [])
-  return jsx('div', { ref: hostRef, style: { height: '100%', minHeight: 0, display: 'flex' } })
+  return jsxs('div', {
+    style: { position: 'relative', height: '100%', minHeight: 0, width: '100%', display: 'flex' },
+    children: [
+      jsx('div', { ref: hostRef, style: { flex: '1 1 auto', minWidth: 0, minHeight: 0, height: '100%', display: 'flex' } }),
+      jsx(MirrorChatView, {})
+    ]
+  })
 }
 
 export default {
