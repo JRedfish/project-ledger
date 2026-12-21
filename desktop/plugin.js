@@ -129,10 +129,14 @@ const CSS = `
   border-radius:6px; padding:0 8px; font-size:13px; cursor:pointer; text-align:left; font-family:inherit; }
 .pl-newbtn:hover{ background:var(--ui-bg-quaternary,rgba(255,255,255,.055)); color:var(--ui-text-primary,#e9eaef); }
 .pl-search{ display:flex; align-items:center; gap:6px; height:28px; padding:0 8px; border-radius:7px;
-  background:var(--ui-bg-input,rgba(255,255,255,.04)); border:1px solid var(--ui-stroke-tertiary,rgba(255,255,255,.08)); }
+  background:var(--ui-bg-secondary,rgba(255,255,255,.07)); border:1px solid var(--ui-stroke-tertiary,rgba(255,255,255,.08)); }
 .pl-search input{ flex:1; min-width:0; border:0; outline:0; background:transparent; color:var(--ui-text-primary,#e9eaef);
   font-size:12.5px; font-family:inherit; }
-.pl-search input::placeholder{ color:var(--ui-text-tertiary,#8f95a3); }
+.pl-root input::placeholder,.pl-root textarea::placeholder{ color:var(--ui-text-tertiary,#8f95a3); opacity:1; }
+.pl-sec-btn{ margin-left:2px; width:18px; height:18px; flex:0 0 18px; border:0; border-radius:4px; background:transparent;
+  color:var(--ui-text-tertiary,#8f95a3); cursor:pointer; display:inline-flex; align-items:center; justify-content:center; padding:0; }
+.pl-sec-btn:hover{ background:var(--ui-bg-quaternary,rgba(255,255,255,.07)); color:var(--ui-text-primary,#e9eaef); }
+.pl-sec-btn .codicon{ font-size:12px; }
 .pl-resize{ position:absolute; top:0; right:-3px; width:6px; height:100%; cursor:col-resize; z-index:5; }
 .pl-resize:hover{ background:color-mix(in srgb, var(--ui-accent,#6ea8fe) 35%, transparent); }
 .pl-sec-head{ display:flex; align-items:center; gap:6px; padding:8px 8px 4px; color:var(--ui-text-tertiary,#8f95a3);
@@ -191,7 +195,7 @@ const CSS = `
 .pl-btn.primary:hover{ filter:brightness(1.06); }
 .pl-btn:disabled{ opacity:.55; cursor:default; }
 .pl-notes textarea{ width:100%; min-height:92px; resize:vertical; border-radius:8px; padding:10px 12px; font-family:inherit;
-  font-size:13px; line-height:1.6; color:var(--ui-text-primary,#e9eaef); background:var(--ui-bg-input,rgba(255,255,255,.04));
+  font-size:13px; line-height:1.6; color:var(--ui-text-primary,#e9eaef); background:var(--ui-bg-secondary,rgba(255,255,255,.07));
   border:1px solid var(--ui-stroke-tertiary,rgba(255,255,255,.09)); outline:none; }
 .pl-notes textarea:focus{ border-color:color-mix(in srgb, var(--ui-accent,#6ea8fe) 55%, transparent); }
 .pl-path{ margin-top:18px; color:var(--ui-text-quaternary,#7c8290); font-size:11.5px; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }
@@ -218,7 +222,7 @@ const CSS = `
   border-top:1px solid var(--ui-stroke-tertiary,rgba(255,255,255,.09)); }
 .pl-composer textarea{ flex:1; min-height:40px; max-height:160px; resize:vertical; border-radius:9px; padding:9px 12px;
   font-family:inherit; font-size:13px; line-height:1.55; color:var(--ui-text-primary,#e9eaef);
-  background:var(--ui-bg-input,rgba(255,255,255,.04)); border:1px solid var(--ui-stroke-tertiary,rgba(255,255,255,.09)); outline:none; }
+  background:var(--ui-bg-secondary,rgba(255,255,255,.07)); border:1px solid var(--ui-stroke-tertiary,rgba(255,255,255,.09)); outline:none; }
 .pl-composer textarea:focus{ border-color:color-mix(in srgb, var(--ui-accent,#6ea8fe) 55%, transparent); }
 
 .pl-float{ position:fixed; z-index:60; }
@@ -242,7 +246,7 @@ const CSS = `
 .pl-dialog h3{ margin:0 0 6px; font-size:15px; }
 .pl-dialog .hint{ color:var(--ui-text-tertiary,#8f95a3); font-size:12px; margin-bottom:12px; line-height:1.55; }
 .pl-dialog input{ width:100%; height:32px; border-radius:7px; padding:0 10px; font-size:13px; font-family:inherit;
-  background:var(--ui-bg-input,rgba(255,255,255,.05)); color:var(--ui-text-primary,#e9eaef);
+  background:var(--ui-bg-secondary,rgba(255,255,255,.07)); color:var(--ui-text-primary,#e9eaef);
   border:1px solid var(--ui-stroke-tertiary,rgba(255,255,255,.1)); outline:none; }
 .pl-dialog input:focus{ border-color:color-mix(in srgb, var(--ui-accent,#6ea8fe) 55%, transparent); }
 .pl-choices{ display:flex; flex-direction:column; gap:4px; margin:10px 0 4px; }
@@ -580,7 +584,10 @@ function mountLedger(root, ctx) {
     }
 
     const parts = []
-    parts.push(`<div class="pl-sec-head"><span>项目</span><span class="pl-count">${(tree.projects || []).length}</span></div>`)
+    const projectsAll = tree.projects || []
+    const anyProjectOpen = projectsAll.some(project => !state.collapsed.has(project.slug))
+    const foldLabel = anyProjectOpen ? '折叠全部项目' : '展开全部项目'
+    parts.push(`<div class="pl-sec-head"><span>项目</span><span class="pl-count">${projectsAll.length}</span><button class="pl-sec-btn" data-act="toggle-all-projects" title="${foldLabel}" aria-label="${foldLabel}"><i class="codicon codicon-${anyProjectOpen ? 'collapse-all' : 'expand-all'}"></i></button></div>`)
     if (!(tree.projects || []).length) parts.push('<div class="pl-search-note">还没有项目。会话归类后会出现在这里。</div>')
     for (const project of tree.projects || []) {
       const open = !state.collapsed.has(project.slug)
@@ -670,7 +677,7 @@ function mountLedger(root, ctx) {
         <h1>${esc(detail.name)}</h1>
         <div class="pl-proj-meta">${tagPill}${statusPill}<span>更新 ${esc(detail.updated_text || parsed.updated || '')}</span><span>· ${detail.session_count} 条会话</span></div>
       </div>
-      <div class="pl-md" data-role="readme">${mdToHtml(detail.readme || '还没有项目页。等摘要生成后会出现。')}</div>
+      <div class="pl-md" data-role="readme">${mdToHtml(detail.readme || (detail.session_count === 0 ? '这个项目还没有关联会话。把会话拖到这里，或右键会话选「改归属…」归到本项目后，摘要和项目页会自动生成。' : '还没有项目页。等摘要生成后会出现。'))}</div>
       <section class="pl-notes">
         <div class="pl-notes-head">
           <span>我的备注</span>
@@ -1057,6 +1064,17 @@ function mountLedger(root, ctx) {
     }
     if (act === 'open-project') {
       await loadProject(actEl.getAttribute('data-slug'))
+      return
+    }
+    if (act === 'toggle-all-projects') {
+      const projects = (state.tree && state.tree.projects) || []
+      const anyExpanded = projects.some(project => !state.collapsed.has(project.slug))
+      if (anyExpanded) {
+        for (const project of projects) state.collapsed.add(project.slug)
+      } else {
+        state.collapsed.clear()
+      }
+      schedule()
       return
     }
     if (act === 'toggle-bucket') {
