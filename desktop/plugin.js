@@ -397,6 +397,8 @@ function mountLedger(root, ctx) {
     chat.busy = true
     chat.error = ''
     state.draft = ''
+    const inputEl = $('[data-role="chat-input"]')
+    if (inputEl) inputEl.value = ''
     chat.messages.push({ role: 'user', text, rowId: null })
     schedule()
     scrollChatToBottom(true)
