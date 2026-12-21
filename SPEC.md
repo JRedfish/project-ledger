@@ -1,4 +1,4 @@
-# project-ledger 需求基准（v0.6）
+# project-ledger 需求基准（v0.7）
 
 > 这是开发基准。实现和本文冲突时，先改文档，再改代码。
 
@@ -183,7 +183,7 @@
 | 0.6 | 新版壳对齐：SPEC 落点更新 + mockup v3 | 确认新版壳里「项目」入口、项目页和镜像对话方案 | 完成（mockup v3：入口 + 286px 项目树 + 项目详情 + 镜像对话） |
 | 1 | 引擎 CLI：`ingest --days 7 --dry-run`、`list`、`show` | 生成 5–10 个项目页；抽查 10 条分类错 ≤ 2；手改不被覆盖 | 完成（已验收；tag `v0.1`） |
 | 2 | 自动触发 + 每日校对 | 在隔离 profile 中聊 3 轮出摘要，聊 8 轮会更新；重启不丢 | 完成（隔离 profile：hook 实测、项目页自动刷新、cron 调度） |
-| 3 | 项目页 + 右键 + 项目树 + 镜像对话（导航入口 + 整页） | 隔离沙箱（新版默认壳）验证：导航栏有「项目」入口 → 点开整页；项目树/项目页/右键卡片 1 秒内/改 notes 同步；点会话留在项目页显示镜像对话、能发消息看回复；经典壳也可用 | 代码完成，待验收（2026-12-21 沙盒通过：两壳入口 + 整页、项目树、项目页渲染、notes 保存、右键「查看最新进展」卡、镜像对话读历史 + 发消息 + 流式回复、改归属 + 撤销；移动后重算项目摘要已实现（后台线程 `trigger.refresh_project_page`，未沙盒验证）；未测：拖拽、重命名、合并、搜索、新建会话、在「对话」中打开） |
+| 3 | 项目页 + 右键 + 项目树 + 镜像对话（导航入口 + 整页） | 隔离沙箱（新版默认壳）验证：导航栏有「项目」入口 → 点开整页；项目树/项目页/右键卡片 1 秒内/改 notes 同步；点会话留在项目页显示镜像对话、能发消息看回复；经典壳也可用 | 完成（已验收 2026-12-21；tag `stage3-complete`：沙盒覆盖两壳入口 + 整页、项目树、项目页、notes 保存、右键菜单全部项 + 浮卡、镜像对话读历史 + 发消息 + 流式回复、改归属 + 撤销、重命名（会话只改台账显示名）、搜索、合并、拖拽移动 + 确认框、移动后重算项目页、在「对话」中打开、新建会话；项目页打开约 81ms、右键菜单约 35ms） |
 | 4 | 打包、README、自检、GitHub + 主 profile 受控上线验收 | 空白环境按 README 装一遍能跑；主 profile 备份后启用，一次性会话验收，失败可回滚 | 未开始 |
 
 阶段 1 结束就是 v0.1，命令行可用；阶段 3 结束才是完整界面。
@@ -229,14 +229,16 @@
 - 2026-12-17：v0.4 mockup v3 确认，重写 §6 并新增镜像对话（方案 A：简化对话窗）。确认点：①「项目」入口在左侧全局导航「收件箱」下方；②项目页 = 左 286px 项目树 + 右项目详情；③项目树顶部保留「新建会话」「搜索会话」；④点会话不再跳回「对话」页，留在项目页右栏显示该会话的对话，和「对话」页是同一条会话、互为镜像。阶段 3 只做简化对话窗（看历史、发消息、看回复）；工具卡片/审批/附件/排队列入 §10 不做。§7 补镜像对话的 SDK 通道；§9 把阶段 0.6 标完成、阶段 3 产出与验收补上镜像对话。
 - 2026-12-21：阶段 3 镜像对话通道前置验证通过（隔离沙箱，新版默认壳，临时 `HERMES_HOME` + mock 模型 + 探针插件）。实测：①存储 id = runtime id（`local-<hash>`），`session.history` 直接传存储 id 可读（冷/热会话都返回 `messages`，每条带 `role`/`text`/`row_id`/`timestamp`）；②`session.resume` 传存储 id 返回快照（`session_id` 同串、含 `messages`），幂等且不改变当前显示的会话；③`prompt.submit` 返回 `status: 'queued'`，`message.start` → `message.delta` → `message.complete` 事件均带同一 `session_id`；④插件发的 turn 同步出现在原生「对话」页，`state.db` 同一会话行数从 4 增至 6。阶段 3 按此写 UI。`plugin.yaml` 的 `requires_hermes` 同步调到 `>=1.0.6`。
 - 2026-12-21：阶段 3 代码落地（`dashboard/plugin_api.py` + `dashboard/manifest.json` + `ledger/ui.py`（界面聚合与手动操作，无 FastAPI 依赖）+ `desktop/plugin.js`；`store.SessionEntry` 增 `display_name` 字段支持台账内重命名）。沙盒 e2e 结果（隔离 `HERMES_HOME` + 临时 `PROJECT_LEDGER_DATA_ROOT` + mock 模型，新版壳为主、经典壳验证入口）：导航栏「项目」→ 整页；项目树（项目/待归类/短问答/会话行/计数/状态点/时间）渲染；项目页 README 渲染、notes 编辑保存写入 `notes.md`；项目行右键菜单 +「查看最新进展」浮卡；点会话留在项目页显示镜像对话（历史 + 发消息 + `MOCKREPLY-2` 流式回复，`state.db` 同步落行）；会话右键「改归属…」→ 待归类写 `manual=true` + toast「撤销」还原到原项目；经典壳侧栏出现「项目」行并打开同一整页。发现：Dashboard 插件 API 挂载依赖 `dashboard/manifest.json` 的 `api` 字段（缺它 `ctx.rest` 404）；统一包桌面半默认 opt-in，需在 Capabilities ▸ Plugins 开启。改归属/移出/合并后由 `plugin_api` 起后台线程调用 `ledger.ui.recompute_projects` → `trigger.refresh_project_page`（页面不过期自动跳过；单测覆盖调用，沙盒未验证生成结果）。未覆盖测试：拖拽移动、重命名、合并、搜索、新建会话、在「对话」中打开。
+- 2026-12-21：阶段 3 补测通过并验收（tag `stage3-complete`）。沙盒 e2e 追加：会话重命名（`sessions.json display_name` 变、「state.db」`title` 仍空）；搜索「酒店比选」命中 1 条；项目重命名写回 `index.json`；项目右键「改归属…」→ 生活（新接口 `POST /project/{slug}/tags`，仅 work/life，项目菜单与 §6 对齐）；合并（源项目 `status=done`）；原生拖拽会话到项目行 → 确认框「培训住宿 → 水库 GIS 选型（改）」→ `manual=true`、`project=reservoir-gis`；`config.yaml` model 段补 `api_mode: chat_completions` + `key_env` 后，mock 返回项目页 JSON，后台重算真的生成 `reservoir-gis/README.md`（含 `MOCKPAGE` 最新进展/当前阶段/结论/下一步/相关会话）；「在「对话」中打开」跳到 `#/<sessionId>` 并显示该会话消息；「新建会话」回到 `#/` 新草稿；经典壳入口 + 整页。修复：`open-chat-page` 调完 `host.openSession` 后多余的 `host.navigate('/')` 会把页面打回新对话草稿，已删（openSession 自己切路由）。耗时实测：点项目行 → 项目页约 81ms，右键 → 菜单约 35ms（验收线 1 秒内）。单测 157 个通过。
 
 ## 13. 版本管理
 
-- 文档版本：`v0.6`（2026-12-21）。产品版本：阶段 1 为 `v0.1`；阶段 3 完整界面后再定 `v0.2` / `v1.0`。
+- 文档版本：`v0.7`（2026-12-21）。产品版本：阶段 1 为 `v0.1`；阶段 3 完整界面后再定 `v0.2` / `v1.0`。
 - 需求或阶段计划变化：先改 `SPEC.md` → 在 §12 记录日期、变更和原因 → 再改代码；文档与实现分开提交，提交信息标明阶段。
 - 本地里程碑 tag：
   - `v0.1` → 阶段 1 引擎验收（`91f6a60`）
   - `stage2-isolated-verified` → 阶段 2 核心隔离实测（`d6d1cb8`）
   - `stage2-complete` → 阶段 2 隔离完成（触发、项目页自动刷新、cron 调度）
+  - `stage3-complete` → 阶段 3 界面沙盒验收（项目树 / 项目页 / 镜像对话 / 全部交互）
   - 正式发布 tag 在阶段 4 打包上线后打。
 - 开发期实测只在隔离 profile / 测试 `HERMES_HOME` 做；主 profile 只在阶段 4 受控上线验收中碰一次。
