@@ -1,4 +1,132 @@
-"""Backend endpoints for the desktop plugin.
+"""Backend endpoints for the desktop plugin, mounted at /api/plugins/project-ledger/.
 
-TODO(Phase 3): expose ledger reads and writes under /api/plugins/project-ledger.
+Thin FastAPI wrappers around ``ledger.ui`` (no business logic here), so the same
+functions stay unit-testable with the standard library only.
 """
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+from typing import Optional
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
+
+_PLUGIN_ROOT = Path(__file__).resolve().parent.parent
+if str(_PLUGIN_ROOT) not in sys.path:
+    sys.path.insert(0, str(_PLUGIN_ROOT))
+
+from ledger import ui as ledger_ui  # noqa: E402
+from ledger.store import Store, StoreError  # noqa: E402
+
+router = APIRouter()
+
+
+def _store() -> Store:
+    return Store()
+
+
+@router.get("/tree")
+def get_tree():
+    try:
+        return ledger_ui.build_tree(_store())
+    except StoreError as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@router.get("/project/{slug}")
+def get_project(slug: str):
+    try:
+        return ledger_ui.project_detail(_store(), slug)
+    except StoreError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+class NotesBody(BaseModel):
+    text: str = ""
+
+
+@router.put("/project/{slug}/notes")
+def put_notes(slug: str, body: NotesBody):
+    try:
+        return ledger_ui.save_notes(_store(), slug, body.text)
+    except StoreError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+class RenameBody(BaseModel):
+    name: str = ""
+
+
+@router.post("/project/{slug}/rename")
+def post_rename_project(slug: str, body: RenameBody):
+    try:
+        return ledger_ui.rename_project(_store(), slug, body.name)
+    except StoreError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+class StatusBody(BaseModel):
+    status: str = ""
+
+
+@router.post("/project/{slug}/status")
+def post_status(slug: str, body: StatusBody):
+    try:
+        return ledger_ui.set_project_status(_store(), slug, body.status)
+    except StoreError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+class MergeBody(BaseModel):
+    into: str = ""
+
+
+@router.post("/project/{slug}/merge")
+def post_merge(slug: str, body: MergeBody):
+    try:
+        return ledger_ui.merge_projects(_store(), slug, body.into)
+    except StoreError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+class AssignBody(BaseModel):
+    bucket: str = "pending"
+    project: Optional[str] = None
+
+
+@router.post("/session/{session_id}/assign")
+def post_assign(session_id: str, body: AssignBody):
+    try:
+        return ledger_ui.assign_session(_store(), session_id, body.bucket, body.project)
+    except StoreError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+class SessionRenameBody(BaseModel):
+    name: str = Field(default="", description="台账里的显示名；留空恢复原生标题")
+
+
+@router.post("/session/{session_id}/rename")
+def post_rename_session(session_id: str, body: SessionRenameBody):
+    try:
+        return ledger_ui.rename_session(_store(), session_id, body.name)
+    except StoreError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post("/session/{session_id}/remove")
+def post_remove_session(session_id: str):
+    try:
+        return ledger_ui.remove_session(_store(), session_id)
+    except StoreError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.get("/session/{session_id}/summary")
+def get_session_summary(session_id: str):
+    try:
+        return ledger_ui.session_summary(_store(), session_id)
+    except StoreError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))

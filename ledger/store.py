@@ -170,6 +170,7 @@ class SessionEntry:
     source: str = ""
     last_activity_at: Optional[str] = None
     updated_at: str = ""
+    display_name: str = ""
 
     def __post_init__(self) -> None:
         if self.bucket not in BUCKETS:
@@ -193,6 +194,7 @@ class SessionEntry:
             "source": self.source,
             "last_activity_at": self.last_activity_at,
             "updated_at": self.updated_at,
+            "display_name": self.display_name,
         }
 
     @classmethod
@@ -207,6 +209,7 @@ class SessionEntry:
             source=raw.get("source", ""),
             last_activity_at=raw.get("last_activity_at"),
             updated_at=raw.get("updated_at", ""),
+            display_name=str(raw.get("display_name") or ""),
         )
 
 
