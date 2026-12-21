@@ -1,4 +1,4 @@
-# project-ledger 需求基准（v0.7）
+# project-ledger 需求基准（v0.8）
 
 > 这是开发基准。实现和本文冲突时，先改文档，再改代码。
 
@@ -185,7 +185,7 @@
 | 1 | 引擎 CLI：`ingest --days 7 --dry-run`、`list`、`show` | 生成 5–10 个项目页；抽查 10 条分类错 ≤ 2；手改不被覆盖 | 完成（已验收；tag `v0.1`） |
 | 2 | 自动触发 + 每日校对 | 在隔离 profile 中聊 3 轮出摘要，聊 8 轮会更新；重启不丢 | 完成（隔离 profile：hook 实测、项目页自动刷新、cron 调度） |
 | 3 | 项目页 + 右键 + 项目树 + 镜像对话（导航入口 + 整页） | 隔离沙箱（新版默认壳）验证：导航栏有「项目」入口 → 点开整页；项目树/项目页/右键卡片 1 秒内/改 notes 同步；点会话留在项目页显示镜像对话、能发消息看回复；经典壳也可用 | 完成（已验收 2026-12-21；tag `stage3-complete`：沙盒覆盖两壳入口 + 整页、项目树、项目页、notes 保存、右键菜单全部项 + 浮卡、镜像对话读历史 + 发消息 + 流式回复、改归属 + 撤销、重命名（会话只改台账显示名）、搜索、合并、拖拽移动 + 确认框、移动后重算项目页、在「对话」中打开、新建会话；项目页打开约 81ms、右键菜单约 35ms） |
-| 4 | 打包、README、自检、GitHub + 主 profile 受控上线验收 | 空白环境按 README 装一遍能跑；主 profile 备份后启用，一次性会话验收，失败可回滚 | 完成（2026-12-21；tag `v0.2` 待打）：README 重写、Windows 文件锁、捆绑 SKILL、版本 0.2.0（后续 0.2.1 修复实机反馈）、git 历史邮箱清理；已推 `https://github.com/JRedfish/project-ledger`（public，7 个 tag 同推）；空白环境按 README 从 GitHub clone → `hermes plugins enable` → `hermes plugins validate` 通过 → 用 clone 跑沙盒 e2e 全通过；主 profile 已备份、已安装并启用；**hook 已在主 profile 真实数据上验证（2026-12-21 02:18：本会话 `local-cf4c49f…` 生成摘要 → 归类到 `project-ledger-dev`（置信度 0.97）→ `project-ledger-dev/README.md` 02:19 重写，相关会话列入本会话），只读打开 `state.db`**；重启后 gateway 02:47:04 挂载 `/api/plugins/project-ledger/`；用户在 **Hermes Market ▸ 插件** 打开 Project Ledger（桌面半）后侧栏出现「项目」入口并可打开项目页；失败回滚：`hermes plugins disable project-ledger` + 恢复备份（README 有步骤） |
+| 4 | 打包、README、自检、GitHub + 主 profile 受控上线验收 | 空白环境按 README 装一遍能跑；主 profile 备份后启用，一次性会话验收，失败可回滚 | 完成（已验收 2026-12-21；tag `v0.2`）：README 重写、Windows 文件锁、捆绑 SKILL、版本 0.2.0（后续 0.2.1 修复实机反馈）、git 历史邮箱清理；已推 `https://github.com/JRedfish/project-ledger`（public，7 个 tag 同推）；空白环境按 README 从 GitHub clone → `hermes plugins enable` → `hermes plugins validate` 通过 → 用 clone 跑沙盒 e2e 全通过；主 profile 已备份、已安装并启用；**hook 已在主 profile 真实数据上验证（2026-12-21 02:18：本会话 `local-cf4c49f…` 生成摘要 → 归类到 `project-ledger-dev`（置信度 0.97）→ `project-ledger-dev/README.md` 02:19 重写，相关会话列入本会话），只读打开 `state.db`**；重启后 gateway 02:47:04 挂载 `/api/plugins/project-ledger/`；用户在 **Hermes Market ▸ 插件** 打开 Project Ledger（桌面半）后侧栏出现「项目」入口并可打开项目页；失败回滚：`hermes plugins disable project-ledger` + 恢复备份（README 有步骤） |
 
 阶段 1 结束就是 v0.1，命令行可用；阶段 3 结束才是完整界面。
 
@@ -237,6 +237,7 @@
 - 2026-12-21：主 profile 重启后验收完成：gateway 新进程 26205，02:47:04 日志出现 `Mounted plugin API routes: /api/plugins/project-ledger/`；清掉改名后残留的旧桌面半副本（`~/.hermes/desktop-plugins/project-ledger.old-20261221` 与 dev profile 里的 `.old-20261221`）；用户在 Hermes Market ▸ 插件打开 Project Ledger 后侧栏出现「项目」入口，阶段 4 收尾。另修正入口说明：桌面半开关在 **Hermes Market ▸ 插件**（设置 ▸ 插件 只列有设置页的插件；那页底部「管理插件」也能跳到同一页）。
 - 2026-12-21：用户实机反馈（Obsidian 待优化点）修复，版本 0.2.1：①深色模式下「搜索会话」框和「我的备注」输入框是白底、占位字看不清——根因是插件 CSS 用了 `--ui-bg-input`（固定 `#fcfcfc`，不随主题变），改用 `--ui-bg-secondary` 并加统一 `::placeholder` 颜色；②项目页「0 条会话」时不显示摘要——查因：`debate-ai-transformation` 在 `sessions.json` 里没有任何归属会话，关联会话「准备AI转型辩论赛反方六辩」（`local-4331f822…`，11-26 活跃）早于 7 天窗口从没入账，不是显示 bug；用 `summarize --session` + `assign` + `pages --project` 补录，并在项目页把空态文案改成“还没有关联会话…把会话拖进来/改归属后自动生成”；③项目树「项目」标题行右侧加一键折叠/展开全部项目按钮（`collapse-all`/`expand-all`）。沙盒 e2e 增断言：折叠全部 3→2→3 行；搜索框背景为半透明主题色（非纯白）；回归全通过。
 - 2026-12-21：镜像对话正文改用原生 Markdown 渲染（用户反馈：项目页镜像对话里表格显示成原始竖线文本），版本 0.2.2：助手消息正文改由 SDK 的 `MessageTextContent` 渲染（与「对话」页同一渲染器），表格/标题层级/有序无序列表/引用/代码块正常；实现上加 React 岛 `MirrorChatView`（订阅 nanostores `chatVmAtom`，`mountLedger` 的 `publishChat()` 每次 render 推送视图模型，覆盖在右栏上层、`left` 跟随树宽），消息区滚动、输入框（IME 安全 Enter 发送）、发送失败回填草稿都在 React 侧；头部/气泡/输入框样式和 `← 返回项目页` / `在「对话」中打开 ↗` 不变；正文容器加 `data-slot="aui_assistant-message-content"` 让原生 `aui-md` 排版规则生效（`.pl-msg-body.pl-msg-md` 用更高优先级保住气泡内边距）。沙盒 e2e（`~/dev/project-ledger-testdata/mirror-md-e2e-20261221`）实测：插入一条含表格/列表/代码块的助手消息 → 镜像对话出现 `.aui-md table`（表头 时间/动作/一句话任务，无 `|---` 残留）、`pre`、`li` 2 项，发送 `U2-MIRROR` → 收到 `MOCKREPLY-2` 且 `state.db` 落行，返回项目页 React 岛卸载、项目页恢复；console/pageErrors 为空。工具调用卡片/审批/状态栏仍不做（走「对话」页）。
+- 2026-12-21：阶段 4 收尾发布（文档版本 v0.8，标题同步）。统一产品版本 0.2.2：`ledger/__init__.py` 与 `dashboard/manifest.json` 从 0.2.1 对齐到 0.2.2（此前 0.2.2 只改了 `plugin.yaml`）。自检：159 个单测通过、`node --check desktop/plugin.js` 通过、`hermes plugins validate .` 通过。打里程碑 tag `v0.2`（阶段 4 验收完成、发布版本 0.2.2），推送 `main` 与 `v0.2` 到 GitHub；主 profile 插件目录同步这两处版本文件。主 profile 的 `tick` / `daily` cron 与 7 天回填仍待单独确认，不在本次发布内。
 
 ## 13. 版本管理
 
@@ -248,5 +249,5 @@
   - `stage2-complete` → 阶段 2 隔离完成（触发、项目页自动刷新、cron 调度；`2db54b5`）
   - `stage3-complete` → 阶段 3 界面沙盒验收（项目树 / 项目页 / 镜像对话 / 全部交互；`67569c5`）
   - `mockup-v3` → mockup v3 确认（`4454fcd`）
-  - 正式发布 tag 在阶段 4 打包上线后打。
+  - `v0.2` → 阶段 4 验收完成、主 profile 受控上线，发布版本 0.2.2（`<hash>`）
 - 开发期实测只在隔离 profile / 测试 `HERMES_HOME` 做；主 profile 只在阶段 4 受控上线验收中碰一次。
