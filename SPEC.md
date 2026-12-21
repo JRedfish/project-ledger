@@ -230,15 +230,17 @@
 - 2026-12-21：阶段 3 镜像对话通道前置验证通过（隔离沙箱，新版默认壳，临时 `HERMES_HOME` + mock 模型 + 探针插件）。实测：①存储 id = runtime id（`local-<hash>`），`session.history` 直接传存储 id 可读（冷/热会话都返回 `messages`，每条带 `role`/`text`/`row_id`/`timestamp`）；②`session.resume` 传存储 id 返回快照（`session_id` 同串、含 `messages`），幂等且不改变当前显示的会话；③`prompt.submit` 返回 `status: 'queued'`，`message.start` → `message.delta` → `message.complete` 事件均带同一 `session_id`；④插件发的 turn 同步出现在原生「对话」页，`state.db` 同一会话行数从 4 增至 6。阶段 3 按此写 UI。`plugin.yaml` 的 `requires_hermes` 同步调到 `>=1.0.6`。
 - 2026-12-21：阶段 3 代码落地（`dashboard/plugin_api.py` + `dashboard/manifest.json` + `ledger/ui.py`（界面聚合与手动操作，无 FastAPI 依赖）+ `desktop/plugin.js`；`store.SessionEntry` 增 `display_name` 字段支持台账内重命名）。沙盒 e2e 结果（隔离 `HERMES_HOME` + 临时 `PROJECT_LEDGER_DATA_ROOT` + mock 模型，新版壳为主、经典壳验证入口）：导航栏「项目」→ 整页；项目树（项目/待归类/短问答/会话行/计数/状态点/时间）渲染；项目页 README 渲染、notes 编辑保存写入 `notes.md`；项目行右键菜单 +「查看最新进展」浮卡；点会话留在项目页显示镜像对话（历史 + 发消息 + `MOCKREPLY-2` 流式回复，`state.db` 同步落行）；会话右键「改归属…」→ 待归类写 `manual=true` + toast「撤销」还原到原项目；经典壳侧栏出现「项目」行并打开同一整页。发现：Dashboard 插件 API 挂载依赖 `dashboard/manifest.json` 的 `api` 字段（缺它 `ctx.rest` 404）；统一包桌面半默认 opt-in，需在 Capabilities ▸ Plugins 开启。改归属/移出/合并后由 `plugin_api` 起后台线程调用 `ledger.ui.recompute_projects` → `trigger.refresh_project_page`（页面不过期自动跳过；单测覆盖调用，沙盒未验证生成结果）。未覆盖测试：拖拽移动、重命名、合并、搜索、新建会话、在「对话」中打开。
 - 2026-12-21：阶段 3 补测通过并验收（tag `stage3-complete`）。沙盒 e2e 追加：会话重命名（`sessions.json display_name` 变、「state.db」`title` 仍空）；搜索「酒店比选」命中 1 条；项目重命名写回 `index.json`；项目右键「改归属…」→ 生活（新接口 `POST /project/{slug}/tags`，仅 work/life，项目菜单与 §6 对齐）；合并（源项目 `status=done`）；原生拖拽会话到项目行 → 确认框「培训住宿 → 水库 GIS 选型（改）」→ `manual=true`、`project=reservoir-gis`；`config.yaml` model 段补 `api_mode: chat_completions` + `key_env` 后，mock 返回项目页 JSON，后台重算真的生成 `reservoir-gis/README.md`（含 `MOCKPAGE` 最新进展/当前阶段/结论/下一步/相关会话）；「在「对话」中打开」跳到 `#/<sessionId>` 并显示该会话消息；「新建会话」回到 `#/` 新草稿；经典壳入口 + 整页。修复：`open-chat-page` 调完 `host.openSession` 后多余的 `host.navigate('/')` 会把页面打回新对话草稿，已删（openSession 自己切路由）。耗时实测：点项目行 → 项目页约 81ms，右键 → 菜单约 35ms（验收线 1 秒内）。单测 157 个通过。
+- 2026-12-21：阶段 4 开工。发布前清理 git 历史：13 个早期提交的作者/提交者邮箱由 QQ 邮箱统一改为 `216256038+JRedfish@users.noreply.github.com`（`git filter-branch --env-filter` + `--tag-name-filter cat`，所有 tag 随之重写；清理 `refs/original` 后 `git gc`）。核对 `git log --all --format='%ae %ce' | sort -u` 只剩 noreply。SPEC §13 的 tag 哈希同步更新。产品版本升 `0.2.0`（`plugin.yaml`、`dashboard/manifest.json`、`ledger/__version__`）。Windows 文件锁补 `msvcrt` 分支（与 `fcntl` 二选一，超时仍抛 `LockBusy`，假模块单测覆盖）。捆绑 `skills/project-ledger/SKILL.md` 写成可用版（命令、规矩）。README 重写：安装（含桌面半 opt-in 开关）、cron、CLI、模型配置要求、数据布局、禁用/回滚、自检。
 
 ## 13. 版本管理
 
-- 文档版本：`v0.7`（2026-12-21）。产品版本：阶段 1 为 `v0.1`；阶段 3 完整界面后再定 `v0.2` / `v1.0`。
+- 文档版本：`v0.7`（2026-12-21）。产品版本：阶段 1 为 `v0.1`；阶段 3 完整界面后再定 `v0.2` / `v1.0`（当前 `v0.2.0`）。
 - 需求或阶段计划变化：先改 `SPEC.md` → 在 §12 记录日期、变更和原因 → 再改代码；文档与实现分开提交，提交信息标明阶段。
-- 本地里程碑 tag：
-  - `v0.1` → 阶段 1 引擎验收（`91f6a60`）
-  - `stage2-isolated-verified` → 阶段 2 核心隔离实测（`d6d1cb8`）
-  - `stage2-complete` → 阶段 2 隔离完成（触发、项目页自动刷新、cron 调度）
-  - `stage3-complete` → 阶段 3 界面沙盒验收（项目树 / 项目页 / 镜像对话 / 全部交互）
+- 本地里程碑 tag（2026-12-21 重写提交邮箱后哈希已变，以下为新哈希）：
+  - `v0.1` → 阶段 1 引擎验收（`32a5f6a`）
+  - `stage2-isolated-verified` → 阶段 2 核心隔离实测（`0ab4db5`）
+  - `stage2-complete` → 阶段 2 隔离完成（触发、项目页自动刷新、cron 调度；`2db54b5`）
+  - `stage3-complete` → 阶段 3 界面沙盒验收（项目树 / 项目页 / 镜像对话 / 全部交互；`67569c5`）
+  - `mockup-v3` → mockup v3 确认（`4454fcd`）
   - 正式发布 tag 在阶段 4 打包上线后打。
 - 开发期实测只在隔离 profile / 测试 `HERMES_HOME` 做；主 profile 只在阶段 4 受控上线验收中碰一次。
