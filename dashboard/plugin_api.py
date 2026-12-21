@@ -7,6 +7,7 @@ functions stay unit-testable with the standard library only.
 from __future__ import annotations
 
 import sys
+import threading
 from pathlib import Path
 from typing import Optional
 
@@ -25,6 +26,22 @@ router = APIRouter()
 
 def _store() -> Store:
     return Store()
+
+
+def _kick_recompute(store: Store, slugs) -> None:
+    """移动会话后重算受影响项目页（后台线程；页面不过期会跳过；失败只写日志）。"""
+
+    targets = [slug for slug in dict.fromkeys(slugs) if slug]
+    if not targets:
+        return
+
+    def run() -> None:
+        try:
+            ledger_ui.recompute_projects(store, targets)
+        except Exception:  # 界面操作不能因为后台刷新失败而报错
+            pass
+
+    threading.Thread(target=run, name="project-ledger-ui-recompute", daemon=True).start()
 
 
 @router.get("/tree")
@@ -86,7 +103,10 @@ class MergeBody(BaseModel):
 @router.post("/project/{slug}/merge")
 def post_merge(slug: str, body: MergeBody):
     try:
-        return ledger_ui.merge_projects(_store(), slug, body.into)
+        store = _store()
+        result = ledger_ui.merge_projects(store, slug, body.into)
+        _kick_recompute(store, [slug, body.into])
+        return result
     except StoreError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
@@ -99,7 +119,14 @@ class AssignBody(BaseModel):
 @router.post("/session/{session_id}/assign")
 def post_assign(session_id: str, body: AssignBody):
     try:
-        return ledger_ui.assign_session(_store(), session_id, body.bucket, body.project)
+        store = _store()
+        before = store.get_session(session_id)
+        old_project = before.project if before and before.bucket == "project" else None
+        result = ledger_ui.assign_session(store, session_id, body.bucket, body.project)
+        session = result.get("session") or {}
+        new_project = session.get("project") if session.get("bucket") == "project" else None
+        _kick_recompute(store, [old_project, new_project])
+        return result
     except StoreError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
@@ -119,7 +146,12 @@ def post_rename_session(session_id: str, body: SessionRenameBody):
 @router.post("/session/{session_id}/remove")
 def post_remove_session(session_id: str):
     try:
-        return ledger_ui.remove_session(_store(), session_id)
+        store = _store()
+        before = store.get_session(session_id)
+        old_project = before.project if before and before.bucket == "project" else None
+        result = ledger_ui.remove_session(store, session_id)
+        _kick_recompute(store, [old_project])
+        return result
     except StoreError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 

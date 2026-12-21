@@ -270,3 +270,19 @@ def session_summary(store: Store, session_id: str) -> Dict[str, Any]:
         "updated_at": summary.get("updated_at"),
         "updated_text": _short_time(summary.get("updated_at")),
     }
+
+
+def recompute_projects(store: Store, slugs: List[Optional[str]]) -> Dict[str, str]:
+    """移动会话后重算受影响项目的 README（页面不过期就跳过；失败只写日志）。
+
+    返回 ``{slug: generated | skipped | failed}``；只有真正需要的页面才会调模型。
+    """
+
+    from . import trigger
+
+    results: Dict[str, str] = {}
+    for slug in dict.fromkeys(slug for slug in slugs if slug):
+        if store.get_project(slug) is None:
+            continue
+        results[slug] = trigger.refresh_project_page(slug, store)
+    return results

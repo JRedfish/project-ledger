@@ -8,6 +8,7 @@ from __future__ import annotations
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from ledger import store, ui
 
@@ -123,6 +124,14 @@ class UiTestCase(unittest.TestCase):
         self.assertIn("酒店 A/B", info["summary"])
         self.assertTrue(info["updated_text"])
         self.assertEqual(info["project"], "housing")
+
+    def test_recompute_projects_dedupes_and_skips_unknown(self):
+        with mock.patch("ledger.trigger.refresh_project_page", return_value="generated") as refresh:
+            result = ui.recompute_projects(self.store, ["housing", None, "housing", "nope"])
+        self.assertEqual(result, {"housing": "generated"})
+        self.assertEqual(refresh.call_count, 1)
+        args, _ = refresh.call_args
+        self.assertEqual(args[0], "housing")
 
 
 if __name__ == "__main__":
