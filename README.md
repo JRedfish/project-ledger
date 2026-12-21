@@ -1,144 +1,153 @@
-# project-ledger
+# Project Ledger
 
-Turn Hermes conversations into project pages with living summaries.
+**把同一个项目的 Hermes 对话，自动整理成一页进展。**
 
-Status: **v0.3** — release 0.2.2 accepted; adds install-time auto setup (cron jobs + backfill banner). The agreed baseline is in [`SPEC.md`](SPEC.md).
+下次打开项目，先看上次定了什么、还差哪一步，再点回原会话接着聊。
 
-## What it does
+[看一个例子](#从三次对话到一页进展) · [安装插件](#快速开始) · [命令行](#命令行) · [数据与隐私](#数据与隐私) · [MIT](LICENSE)
 
-- Files each Hermes session into a project, using the session summary (manual assignments are never overwritten).
-- Keeps one `README.md` per project: latest progress, current stage, decisions, next steps, related sessions. Your own notes go in `notes.md` and are never touched by the automation.
-- Adds a **项目** entry to the Hermes desktop sidebar. It opens a full project page: project tree (projects / unfiled / short Q&A), project detail (README + editable notes), and a **mirrored chat** — the same session as in 「对话」, you can read history, send a message and watch the reply stream in, without leaving the page.
-- Leaves the native session list and chat page untouched; `state.db` is only ever opened read-only.
+![Project Ledger 项目页示意](docs/project-page.png)
 
-## Requirements
+<sub>基于仓库内的 [桌面原型](mockup-v3.html) 制作的示意图，使用虚构的培训住宿案例。</sub>
 
-- Hermes Agent **v1.0.6+** with the desktop app (tested on v1.0.6+236, macOS). Plugin API is optional — the desktop page uses it, the engine CLI works without it.
-- Python 3.9+ (engine uses the standard library only).
-- Platforms: macOS verified. Linux not verified. Windows data dir + file lock are implemented (`msvcrt`), not verified.
+## 从三次对话到一页进展
 
-## Install
+你在三个会话里分别查了交通、确认了培训要求、比较了三家酒店。第二天，B 酒店发来新报价，你还记得当初为什么排除 C 酒店吗？打开「项目 → 北京培训住宿」，就能看到这样的摘要。
 
-1. Put the plugin package in your Hermes plugins directory (the repo root **is** the plugin root):
+| 项目页字段 | 示例内容 |
+| --- | --- |
+| 最新进展 | 已排除 C 酒店，剩下 A、B 两家。 |
+| 当前阶段 | 等 B 酒店确认协议价。 |
+| 结论 | 必须能开发票，步行到培训点不超过 30 分钟。A 步行只要 8 分钟，C 超预算且交通不便。 |
+| 下一步 / 卡点 | 核对 B 的报价，确认 A 能否免费取消。 |
+| 相关会话 | 酒店 A/B/C 初筛 · 培训通知与住宿要求 · 交通方案对比 |
 
-   ```bash
-   git clone https://github.com/JRedfish/project-ledger.git ~/.hermes/plugins/project-ledger
-   ```
+点击「酒店 A/B/C 初筛」，就能在项目页里接着问「B 的协议价是 680 元，现在选哪家？」这里和 Hermes「对话」页打开的是同一个会话，历史和新回复都能在两处查看。
 
-   (Copying the folder works too — Hermes only reads it from there.)
+## 快速开始
 
-2. Enable the agent half:
+[**v0.3.0**](plugin.yaml) 支持 Hermes Agent 1.0.6+ 和 Python 3.9+，引擎只用 Python 标准库。桌面端已在 macOS、Hermes 1.0.6+236 验证。Linux 和 Windows 尚未验证。只使用 [命令行](#命令行) 时无需安装桌面端。
 
-   ```bash
-   hermes plugins enable project-ledger
-   ```
+> [!IMPORTANT]
+> 启用后，插件会自动把符合条件的会话内容发给你配置的模型做摘要和归类，可能产生费用。请先确认服务商和数据使用范围。首次批量处理历史会话需要你单独确认。
 
-   or add `project-ledger` under `plugins.enabled` in `~/.hermes/config.yaml`.
+### 1. 检查模型配置
 
-3. Restart Hermes Desktop (or `hermes gateway restart`).
+在 `~/.hermes/config.yaml` 的 `model:` 下核对以下字段。每个字段缩进两个空格。使用自定义 `HERMES_HOME` 时，请把下文的 `~/.hermes` 换成对应目录。
 
-4. Enable the desktop half **once**: Settings ▸ Capabilities ▸ Plugins → turn **Project Ledger** on. Unified agent+desktop packages ship their desktop half off by default.
+| 字段 | 填写内容 |
+| --- | --- |
+| `default`、`provider` | 模型名和服务商名称 |
+| `base_url` | API 根地址，插件会在末尾拼接 `/chat/completions` |
+| `api_mode` | 当前仅支持 `chat_completions` |
+| `key_env` | 保存密钥的环境变量名，插件先读进程环境，再读 `~/.hermes/.env` |
 
-5. The sidebar now shows **项目** below 收件箱. Click it to open the project page.
-
-That's it — the rest configures itself:
-
-- On enable the plugin writes two small cron scripts into `<HERMES_HOME>/scripts/` (`ledger-tick.sh`, `ledger-daily.sh`) and creates two `--no-agent` cron jobs (**project-ledger tick** every 5 minutes, **project-ledger daily** at 03:00). Existing jobs with the same names are left alone; creating the jobs never calls the model.
-- On first open of the **项目** page, a banner shows how many sessions from the last 7 days are not filed yet and how many model calls a backfill will take. Click **一键回填** to summarize → file → generate project pages in the background (or **不用了** to hide the banner). Backfill is never run silently.
-
-Data lives outside the plugin at `~/HermesProjects/` (override with the `PROJECT_LEDGER_DATA_ROOT` environment variable). Back that folder up if you care about it.
-
-## Scheduled maintenance (automatic, manual fallback)
-
-The plugin refreshes summaries on every reply; the two cron jobs above cover idle sessions and the daily reconcile. They run scripts under `<HERMES_HOME>/scripts/` with `--no-agent` (no model call unless there is work to do). The scripts exit immediately when the plugin is disabled (the plugin deletes its `.active` marker on unload).
-
-If auto-creation failed (for example an older Hermes without `cron.plugin_api`), create them by hand — same names, same scripts:
+### 2. 安装并启用
 
 ```bash
-hermes cron create '*/5 * * * *' --name 'project-ledger tick'  --deliver local --no-agent --script ledger-tick.sh
-hermes cron create '0 3 * * *'   --name 'project-ledger daily' --deliver local --no-agent --script ledger-daily.sh
+git clone https://github.com/JRedfish/project-ledger.git ~/.hermes/plugins/project-ledger
+hermes plugins enable project-ledger
 ```
 
-A manual script is just:
+重启 Hermes Desktop。独立运行网关时，可执行 `hermes gateway restart`。然后在 **Hermes Market → 插件** 中打开 **Project Ledger** 的桌面开关。也可以从 **设置 → 插件 → 管理插件** 进入。启用后，「收件箱」下方会出现「项目」。
 
-```bash
-#!/bin/bash
-set -euo pipefail
-cd "$HOME/.hermes/plugins/project-ledger"
-exec /usr/bin/env python3 -m ledger.cli tick --idle-minutes 10 --quiet   # or: daily --quiet
+### 3. 打开第一个项目
+
+- **已有会话**：如果最近 7 天有待处理的会话，页面会显示数量和预计模型调用次数。选「一键回填」开始整理，或选「不用了」关闭提示。首次整理时项目数未知，每个项目页还需单独生成。
+- **从新对话开始**：围绕同一件事与 Hermes 交流，发出第 3 条用户消息并收到回复后，插件会在后台生成首份摘要。回到「项目」，查看新项目或「待归类」。
+- **想修正归属**：把会话拖到正确的项目，确认后可撤销。手动指定的归属不会被后续自动分类覆盖。
+
+## 项目页如何更新
+
+**每条会话最多归入一个项目。** 插件会参考对话摘要和候选项目内容。模型给出的项目归属置信度低于 0.8 时，会话先留在「待归类」。零散的短问题可单独放进「短问答」，不用为每个问题建项目。
+
+**自动进展和个人备注分开保存。** 每新增 5 条用户消息，插件会刷新摘要。已有摘要的会话如果还有未整理的消息，空闲 10 分钟后也会在定时检查时补上。项目页会随之更新。想长期保留的预算、联系人或个人判断，请写进「我的备注」，自动生成项目页时不会覆盖它。
+
+## 数据与隐私
+
+插件只读访问 Hermes 的 `state.db`，保留原生会话列表。生成摘要时会向配置的模型发送用户和助手的消息内容，归类和生成项目页时也会发送摘要等项目信息。使用远程服务时，这些内容会离开本机。重要决定请点回原会话核实。
+
+默认数据目录是 `~/HermesProjects/`，可通过环境变量 `PROJECT_LEDGER_DATA_ROOT` 修改。备份时请保存整个目录。
+
+```text
+~/HermesProjects/
+├── index.json             项目名称、状态和标签
+├── sessions.json          会话归属和手动标记
+├── summaries/<sid>.json   每条会话的摘要
+├── <slug>/README.md       自动更新的项目页，手动修改会被覆盖
+├── <slug>/notes.md        手写备注
+├── ui-state.json          回填进度等界面状态
+└── logs/ledger.log        运行与错误日志
 ```
 
-## CLI (works without the desktop app)
+## 命令行
 
-Run from the plugin directory:
+在插件目录运行。下面三条预览命令都不会调用模型。
 
 ```bash
-python3 -m ledger.cli ingest --days 7 --dry-run      # read-only: list recent sessions
-python3 -m ledger.cli summarize [--session ID]      # generate session summaries (model)
-python3 -m ledger.cli classify [--plan]             # file sessions into projects
-python3 -m ledger.cli pages [--project SLUG]        # (re)generate project README.md (model)
-python3 -m ledger.cli assign SESSION_ID SLUG        # manual move (manual=true, never overwritten)
+cd ~/.hermes/plugins/project-ledger
+python3 -m ledger.cli ingest --days 7 --dry-run
+python3 -m ledger.cli summarize --plan
+python3 -m ledger.cli pages --plan
+```
+
+首次用命令行批量整理时，可以依次生成摘要、审核归类提案、应用提案、生成项目页。**`classify --plan` 会调用模型**，但不会直接更改归属。`--save` 将提案保存到本地，`--apply` 使用已保存的结果，无需再次请求模型。
+
+```bash
+python3 -m ledger.cli summarize
+python3 -m ledger.cli classify --plan --save ~/ledger-plan.json
+# 检查 ~/ledger-plan.json，确认归类后再执行以下两条
+python3 -m ledger.cli classify --apply ~/ledger-plan.json
+python3 -m ledger.cli pages
+```
+
+只处理一条会话时，可用 `summarize --session SESSION_ID`。手动调整归属用 `assign SESSION_ID SLUG`，再用 `pages --project SLUG` 更新对应项目页。以上子命令均需加前缀 `python3 -m ledger.cli`，将 `SESSION_ID` 和 `SLUG` 换成完整会话 ID 和项目目录名。
+
+## 维护与停用
+
+<details>
+<summary>定时任务如何运行？自动创建失败怎么办？</summary>
+
+v0.3 启用时会在 `~/.hermes/scripts/` 生成两个脚本，只补建缺少的任务。每 5 分钟检查空闲会话，每天 03:00 校对元数据和短会话。创建任务本身不调用模型，空闲检查发现待更新内容时会调用模型。
+
+用 `hermes cron list --all` 核对任务。若脚本已生成但缺少任务，执行对应的那条命令。
+
+```bash
+hermes cron create '*/5 * * * *' --name 'project-ledger tick' --deliver local --no-agent --script ledger-tick.sh
+hermes cron create '0 3 * * *' --name 'project-ledger daily' --deliver local --no-agent --script ledger-daily.sh
+```
+
+也可从插件目录手动执行检查和校对。
+
+```bash
 python3 -m ledger.cli tick --idle-minutes 10 --quiet
 python3 -m ledger.cli daily --quiet
 ```
 
-`--dry-run` / `--plan` never call the model and never write.
+</details>
 
-## Model config
-
-Summaries and project pages call the model configured in `~/.hermes/config.yaml` → `model:`. The section needs `default`, `provider`, `base_url`, `api_mode: chat_completions` and `key_env`; the key is read from the environment variable named by `key_env`, or from `$HERMES_HOME/.env`. No API key is bundled.
-
-## Data layout
-
-```
-~/HermesProjects/
-  index.json            projects (slug, name, status, tags)
-  sessions.json         session → bucket/project (+ manual flag, display_name)
-  summaries/<sid>.json  one session summary per file
-  <slug>/README.md      generated project page
-  <slug>/notes.md       your notes — never auto-overwritten
-  logs/ledger.log
-```
-
-## Disable, rollback, uninstall
+<details>
+<summary>如何停用或卸载？</summary>
 
 ```bash
-hermes plugins disable project-ledger          # stop hook + API, keep files/data
-hermes cron remove 'project-ledger tick'       # optional: drop the two cron jobs
-hermes cron remove 'project-ledger daily'
-mv ~/.hermes/plugins/project-ledger /tmp/      # remove the code
+hermes plugins disable project-ledger
+hermes cron list --all
 ```
 
-Disabling the plugin deletes its `.active` marker, so the two cron jobs (if you keep them) exit immediately and never call the model. The scripts live in `<HERMES_HOME>/scripts/`.
+插件停用时会移除插件目录下的 `.active` 标记，自动生成的脚本找不到标记就直接退出。若要彻底卸载，用 `hermes cron remove JOB_ID` 分别移除上面的两项任务，再移走 `~/.hermes/plugins/project-ledger` 和两个定时脚本。数据目录独立保存，重装后仍可使用。
 
-Nothing in Hermes core or `state.db` is modified, so rollback is just disabling the plugin. Data in `~/HermesProjects/` survives a reinstall.
+</details>
 
-## Self-check (development)
+## 开发与验证
+
+在仓库根目录运行以下检查。后两条分别需要 Hermes CLI 和 Node.js。
 
 ```bash
-python3 -m unittest discover -s tests           # engine + UI API tests
-hermes plugins validate .                        # manifest, loadability, hook declarations
-node --check desktop/plugin.js                   # syntax of the desktop half
+python3 -m unittest discover -s tests
+hermes plugins validate .
+node --check desktop/plugin.js
 ```
 
-Desktop behaviour was verified in an isolated Electron sandbox (temp `HERMES_HOME`, mock model, mockup v3 parity): nav entry, project tree, project page, notes save, every context-menu item, drag-to-move + confirm + undo, recompute after move, mirrored chat (history / send / stream), open in 对话, new session, classic shell. See `SPEC.md` §9 for details.
+[设计与验收记录](SPEC.md) 的第 9 节记录了隔离环境下的桌面交互、拖动归类、镜像对话、定时任务和首次回填验证。核心实现见 [更新触发](ledger/trigger.py)、[项目归类](ledger/classify.py)、[历史回填](ledger/backfill.py) 和 [桌面插件](desktop/plugin.js)。
 
-## Before publishing to GitHub（发布前）
-
-推到 GitHub 之前逐条过一遍。第 1 条最要紧：**提交历史改不回来**，第一次推之前设好，比事后重写省事得多。
-
-1. **提交邮箱。** 全局配置里曾是真实邮箱（QQ）。本仓库已于 2026-11-11 设置 noreply 并为之后的提交使用；2026-12-21 又把更早的 13 个提交的作者/提交者邮箱统一重写为 `216256038+JRedfish@users.noreply.github.com`（`git filter-branch --env-filter`，含 tag）。核对：
-   ```bash
-   git log --all --format='%ae %ce' | sort -u   # 应只剩 noreply
-   ```
-2. **扫密钥和客户信息。**
-   ```bash
-   git grep -nE 'sk-[A-Za-z0-9]{8,}|ghp_|AKIA|Bearer [A-Za-z0-9]|password|passwd' || echo clean
-   ```
-   再人工过一遍 `SPEC.md` 和文档：单位名称、客户名、内网 IP、主机名。正则扫不出这些。
-3. **确认运行数据没被跟踪。** `HermesProjects/` 必须在 `.gitignore` 里且 `git ls-files` 查不到。
-4. **许可证已就位。** 目前是 MIT。
-
-## License
-
-MIT
+[MIT License](LICENSE)
