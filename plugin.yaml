@@ -5,4 +5,4 @@ description: Turn Hermes conversations into project pages with living summaries.
 kind: standalone
 provides_hooks:
   - post_llm_call
-requires_hermes: ">=0.22.0"
+requires_hermes: ">=1.0.6"
