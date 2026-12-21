@@ -47,10 +47,15 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple, Union
 
-try:  # macOS / Linux 有；Windows 没有，锁会退化为无锁并写日志
+try:  # macOS / Linux
     import fcntl
 except ImportError:  # pragma: no cover - 只在 Windows 上走到
     fcntl = None  # type: ignore[assignment]
+
+try:  # Windows
+    import msvcrt
+except ImportError:  # pragma: no cover - macOS / Linux
+    msvcrt = None  # type: ignore[assignment]
 
 DEFAULT_ROOT_ENV = "PROJECT_LEDGER_DATA_ROOT"
 DEFAULT_ROOT = Path("~/HermesProjects").expanduser()
@@ -243,10 +248,13 @@ class Store:
 
     @contextmanager
     def locked(self, timeout: float = 5.0) -> Iterator[None]:
-        """独占文件锁。拿不到就抛 LockBusy，绝不并发写同一份台账。"""
+        """独占文件锁。拿不到就抛 LockBusy，绝不并发写同一份台账。
 
-        if fcntl is None:  # pragma: no cover - Windows
-            self.append_log("警告：当前平台没有 fcntl，文件锁不可用")
+        macOS / Linux 用 ``fcntl.flock``；Windows 用 ``msvcrt.locking`` 锁锁文件第 1 个字节。
+        """
+
+        if fcntl is None and msvcrt is None:  # pragma: no cover - 未知平台
+            self.append_log("警告：当前平台没有文件锁，锁已退化为无锁")
             yield
             return
 
@@ -254,22 +262,48 @@ class Store:
         handle = self.lock_path.open("a+")
         deadline = time.monotonic() + timeout
         try:
-            while True:
-                try:
-                    fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    break
-                except BlockingIOError:
-                    if time.monotonic() >= deadline:
-                        raise LockBusy(
-                            "台账正被另一个进程写入，{} 秒内没等到锁：{}".format(
-                                timeout, self.lock_path
+            if fcntl is not None:
+                while True:
+                    try:
+                        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        break
+                    except BlockingIOError:
+                        if time.monotonic() >= deadline:
+                            raise LockBusy(
+                                "台账正被另一个进程写入，{} 秒内没等到锁：{}".format(
+                                    timeout, self.lock_path
+                                )
                             )
-                        )
-                    time.sleep(0.05)
+                        time.sleep(0.05)
+            else:  # Windows: msvcrt.locking 从当前位置锁字节，锁文件第 1 个字节
+                handle.seek(0, os.SEEK_END)
+                if handle.tell() == 0:
+                    handle.write("\n")
+                    handle.flush()
+                while True:
+                    handle.seek(0)
+                    try:
+                        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                        break
+                    except OSError:
+                        if time.monotonic() >= deadline:
+                            raise LockBusy(
+                                "台账正被另一个进程写入，{} 秒内没等到锁：{}".format(
+                                    timeout, self.lock_path
+                                )
+                            )
+                        time.sleep(0.1)
             yield
         finally:
             try:
-                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+                if fcntl is not None:
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+                elif msvcrt is not None:
+                    handle.seek(0)
+                    try:
+                        msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+                    except OSError:
+                        pass
             finally:
                 handle.close()
 

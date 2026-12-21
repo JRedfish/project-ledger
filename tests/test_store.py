@@ -213,5 +213,42 @@ class LockTest(StoreTestCase):
             pass
 
 
+class WindowsLockTest(StoreTestCase):
+    """Windows 分支（msvcrt）在 macOS 上用假模块验证调用序列。"""
+
+    class _FakeMsvcrt:
+        LK_NBLCK = 2
+        LK_UNLCK = 0
+
+        def __init__(self, busy_times: int = 0):
+            self.calls = []
+            self.busy_times = busy_times
+
+        def locking(self, fd, mode, nbytes):
+            self.calls.append((mode, nbytes))
+            if mode == self.LK_NBLCK and self.busy_times > 0:
+                self.busy_times -= 1
+                raise OSError("locked by another process")
+
+    def test_msvcrt_fallback_locks_and_unlocks(self):
+        fake = self._FakeMsvcrt()
+        with mock.patch.object(store, "fcntl", None), mock.patch.object(store, "msvcrt", fake):
+            with self.store.locked(timeout=0.2):
+                self.assertEqual(fake.calls, [(fake.LK_NBLCK, 1)])
+        self.assertEqual(fake.calls[-1], (fake.LK_UNLCK, 1))
+        self.assertEqual(self.store.lock_path.read_text(encoding="utf-8"), "\n")
+
+    def test_msvcrt_fallback_retries_then_times_out(self):
+        fake = self._FakeMsvcrt(busy_times=1000)
+        with mock.patch.object(store, "fcntl", None), mock.patch.object(store, "msvcrt", fake):
+            with self.assertRaises(store.LockBusy):
+                with self.store.locked(timeout=0.05):
+                    self.fail("不该拿到锁")
+        self.assertGreater(len(fake.calls), 1)
+        # 超时前只尝试加锁；finally 里对未拿到的锁也会做一次 unlock 尝试（无害）
+        self.assertTrue(all(mode == fake.LK_NBLCK for mode, _ in fake.calls[:-1]))
+        self.assertEqual(fake.calls[-1][0], fake.LK_UNLCK)
+
+
 if __name__ == "__main__":
     unittest.main()
