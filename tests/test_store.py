@@ -250,5 +250,25 @@ class WindowsLockTest(StoreTestCase):
         self.assertEqual(fake.calls[-1][0], fake.LK_UNLCK)
 
 
+class UiStateTest(StoreTestCase):
+    def test_missing_state_reads_empty(self):
+        self.assertEqual(self.store.read_ui_state(), {})
+
+    def test_write_merges_top_level_keys(self):
+        self.store.write_ui_state({"backfill": {"status": "running"}})
+        self.store.write_ui_state({"backfill": {"status": "done"}, "other": 1})
+        state = self.store.read_ui_state()
+        self.assertEqual(state["backfill"]["status"], "done")
+        self.assertEqual(state["other"], 1)
+        self.assertIn("updated_at", state)
+        self.assertEqual(state["schema_version"], 1)
+
+    def test_broken_state_file_is_treated_as_empty(self):
+        self.store.ui_state_path.write_text("{坏文件", encoding="utf-8")
+        self.assertEqual(self.store.read_ui_state(), {})
+        self.store.write_ui_state({"backfill": {"status": "done"}})
+        self.assertEqual(self.store.read_ui_state()["backfill"]["status"], "done")
+
+
 if __name__ == "__main__":
     unittest.main()

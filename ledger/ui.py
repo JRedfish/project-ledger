@@ -301,3 +301,19 @@ def recompute_projects(store: Store, slugs: List[Optional[str]]) -> Dict[str, st
             continue
         results[slug] = trigger.refresh_project_page(slug, store)
     return results
+
+
+def backfill_status(store: Store, **kwargs) -> Dict[str, Any]:
+    """界面用的回填信息：预估 + 进度 + 是否显示「一键回填」横幅。"""
+
+    from . import backfill
+
+    return backfill.backfill_info(store, **kwargs)
+
+
+def dismiss_backfill(store: Store) -> Dict[str, Any]:
+    """用户点「不用了」：记住不再提示。"""
+
+    from . import backfill
+
+    return backfill.dismiss_backfill(store)

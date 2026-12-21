@@ -10,7 +10,7 @@ from __future__ import annotations
 import threading
 from typing import Any, Callable, Dict
 
-from .ledger import trigger
+from .ledger import autosetup, trigger
 
 
 def _run(session_id: str) -> None:
@@ -34,3 +34,17 @@ def register(ctx: Any) -> None:
         ).start()
 
     ctx.register_hook("post_llm_call", on_post_llm_call)
+
+    # 安装即用：写 cron 脚本、建两条定时任务、写启用标记。失败只记日志，不影响加载。
+    try:
+        autosetup.setup()
+    except Exception:
+        pass
+
+    # 禁用/重载时删启用标记（定时脚本看到标记不在就不再跑）；重载后 register 会再写回来。
+    on_unload = getattr(ctx, "on_unload", None)
+    if callable(on_unload):
+        try:
+            on_unload(autosetup.clear_active)
+        except Exception:
+            pass

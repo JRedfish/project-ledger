@@ -229,6 +229,7 @@ class Store:
         self.logs_dir = self.root / "logs"
         self.lock_path = self.logs_dir / "ledger.lock"
         self.log_path = self.logs_dir / "ledger.log"
+        self.ui_state_path = self.root / "ui-state.json"
 
     # ── 初始化 ────────────────────────────────────────────────────────
 
@@ -538,6 +539,27 @@ class Store:
         path = self.notes_path(slug)
         atomic_write_text(path, text)
         return path
+
+    # ── 界面状态（首次引导 / 回填进度） ────────────────────────────────
+
+    def read_ui_state(self) -> Dict[str, Any]:
+        """``ui-state.json``：界面用的小状态（回填进度、是否已跳过引导）。坏文件当空。"""
+
+        try:
+            return self._read_json(self.ui_state_path, {})
+        except StoreError:
+            return {}
+
+    def write_ui_state(self, patch: Dict[str, Any]) -> Dict[str, Any]:
+        """按顶层键合并写入 ``ui-state.json``；原子写，读的一方不会看到半个文件。"""
+
+        current = self.read_ui_state()
+        current.update(patch)
+        current.setdefault("schema_version", 1)
+        current["updated_at"] = now_iso()
+        self.root.mkdir(parents=True, exist_ok=True)
+        atomic_write_text(self.ui_state_path, _dump_json(current))
+        return current
 
     # ── 日志 ──────────────────────────────────────────────────────────
 

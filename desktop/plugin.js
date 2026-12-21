@@ -172,6 +172,12 @@ const CSS = `
 .pl-search-note{ padding:8px; color:var(--ui-text-tertiary,#8f95a3); font-size:11.5px; }
 
 .pl-detail{ flex:1 1 auto; min-width:0; min-height:0; height:100%; display:flex; flex-direction:column; overflow:hidden; }
+.pl-backfill{ flex:0 0 auto; display:flex; align-items:center; gap:10px; margin:14px 34px 0; padding:9px 12px; border-radius:9px;
+  background:color-mix(in srgb, var(--ui-accent,#6ea8fe) 12%, transparent);
+  border:1px solid color-mix(in srgb, var(--ui-accent,#6ea8fe) 35%, transparent);
+  color:var(--ui-text-secondary,#c3c7d1); font-size:12.5px; line-height:1.5; }
+.pl-backfill span{ flex:1 1 auto; min-width:0; }
+.pl-backfill .pl-btn{ flex:0 0 auto; }
 .pl-detail-scroll{ flex:1 1 auto; min-height:0; overflow-y:auto; padding:26px 34px 40px; }
 .pl-empty{ margin:auto; color:var(--ui-text-tertiary,#8f95a3); font-size:13px; display:flex; height:100%; align-items:center; justify-content:center; }
 .pl-proj-head h1{ margin:0 0 4px; font-size:20px; font-weight:650; letter-spacing:.1px; }
@@ -298,7 +304,9 @@ function mountLedger(root, ctx) {
     notesDirty: false,
     notesSavedAt: '',
     treeWidth: Math.min(MAX_TREE_WIDTH, Math.max(MIN_TREE_WIDTH, savedWidth)),
-    lastMove: null
+    lastMove: null,
+    backfill: null,
+    backfillPoll: 0
   }
 
   root.innerHTML = `
@@ -357,6 +365,85 @@ function mountLedger(root, ctx) {
       toast(`打开项目失败：${(error && error.message) || error}`)
     }
     schedule()
+  }
+
+  /* ── 首次安装的回填横幅：预估 + 一键回填 + 进度轮询 ── */
+  async function loadBackfill() {
+    try {
+      state.backfill = await ctx.rest('/backfill')
+    } catch {
+      state.backfill = null
+    }
+    schedule()
+  }
+
+  function bannerHtml() {
+    const info = state.backfill
+    if (!info) return ''
+    const st = info.state || {}
+    if (info.running) {
+      const phase = { plan: '准备', summary: '摘要', classify: '归类', pages: '项目页' }[st.phase] || '处理'
+      const total = Number(st.total) || 0
+      const done = Number(st.done) || 0
+      const label = total ? `${phase} ${done}/${total}` : phase
+      return `<div class="pl-backfill" data-role="backfill"><span data-role="backfill-text">正在回填历史会话：${esc(label)}。后台进行中，可以先做别的。</span></div>`
+    }
+    if (!info.show) return ''
+    const plan = info.plan || {}
+    const days = Number(plan.days) || 7
+    const sessions = Number(plan.sessions) || 0
+    const parts = [`摘要 ${Number(plan.summary_calls) || 0} 次`]
+    if (Number(plan.classify_calls)) parts.push(`归类 ${Number(plan.classify_calls)} 次`)
+    if (plan.page_calls === null || plan.page_calls === undefined) parts.push('项目页每个项目 1 次')
+    else if (Number(plan.page_calls)) parts.push(`项目页 ${Number(plan.page_calls)} 次`)
+    const lead = (st.status === 'failed' || st.status === 'interrupted')
+      ? `上次回填没有完成${st.message ? `：${st.message}` : ''}。`
+      : ''
+    return `<div class="pl-backfill" data-role="backfill">
+      <span data-role="backfill-text">${esc(lead)}最近 ${days} 天有 ${sessions} 条历史会话还没入账，预计约 ${Number(plan.total_calls) || 0} 次模型调用（${esc(parts.join(' + '))}）。</span>
+      <button class="pl-btn primary" data-act="run-backfill">一键回填</button>
+      <button class="pl-btn" data-act="dismiss-backfill">不用了</button>
+    </div>`
+  }
+
+  async function runBackfill() {
+    try {
+      await ctx.rest('/backfill', { method: 'POST' })
+    } catch (error) {
+      toast(`回填启动失败：${(error && error.message) || error}`)
+      return
+    }
+    await loadBackfill()
+    if (state.backfill && state.backfill.running) startBackfillPoll()
+  }
+
+  async function dismissBackfill() {
+    try {
+      await ctx.rest('/backfill/dismiss', { method: 'POST' })
+    } catch (error) {
+      toast(`操作失败：${(error && error.message) || error}`)
+      return
+    }
+    await loadBackfill()
+  }
+
+  function startBackfillPoll() {
+    if (state.backfillPoll) return
+    state.backfillPoll = setInterval(async () => {
+      if (disposed) return
+      await loadBackfill()
+      if (state.backfill && state.backfill.running) return
+      clearInterval(state.backfillPoll)
+      state.backfillPoll = 0
+      const st = (state.backfill && state.backfill.state) || {}
+      if (st.status === 'done') {
+        toast(`回填完成：摘要 ${st.summary_done || 0} 条，归类 ${st.classified || 0} 条，项目页 ${st.pages || 0} 个`)
+        await loadTree()
+        if (state.view.type === 'project' && state.view.slug) await loadProject(state.view.slug)
+      } else if (st.status === 'failed') {
+        toast(`回填失败：${st.message || '未知错误'}`)
+      }
+    }, 2000)
   }
 
   async function selectSession(sessionId) {
@@ -683,7 +770,7 @@ function mountLedger(root, ctx) {
     }
     publishChat()
     if (state.notesDirty && detailEl.querySelector('[data-role="notes"]')) return
-    detailEl.innerHTML = projectHtml()
+    detailEl.innerHTML = bannerHtml() + projectHtml()
   }
 
   /* ── 浮层：菜单 / 浮卡 / 弹窗 / toast ── */
@@ -1082,6 +1169,14 @@ function mountLedger(root, ctx) {
       await saveNotes()
       return
     }
+    if (act === 'run-backfill') {
+      await runBackfill()
+      return
+    }
+    if (act === 'dismiss-backfill') {
+      await dismissBackfill()
+      return
+    }
     if (sessionRow) {
       await selectSession(sessionRow.getAttribute('data-id'))
       return
@@ -1224,6 +1319,9 @@ function mountLedger(root, ctx) {
     open: () => openInNativeChat()
   }
   loadTree()
+  loadBackfill().then(() => {
+    if (!disposed && state.backfill && state.backfill.running) startBackfillPoll()
+  })
   const timer = setInterval(() => {
     if (document.visibilityState === 'visible' && state.view.type !== 'chat' && !state.notesDirty) loadTree()
   }, 15000)
@@ -1233,6 +1331,8 @@ function mountLedger(root, ctx) {
     chatBridge = null
     chatVmAtom.set(null)
     clearInterval(timer)
+    clearInterval(state.backfillPoll)
+    state.backfillPoll = 0
     clearTimeout(toastTimer)
     clearTimeout(saveNotesTimer)
     if (frame) cancelAnimationFrame(frame)

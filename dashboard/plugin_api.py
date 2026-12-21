@@ -18,14 +18,28 @@ _PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 if str(_PLUGIN_ROOT) not in sys.path:
     sys.path.insert(0, str(_PLUGIN_ROOT))
 
+from ledger import backfill as ledger_backfill  # noqa: E402
 from ledger import ui as ledger_ui  # noqa: E402
 from ledger.store import Store, StoreError  # noqa: E402
 
 router = APIRouter()
+_backfill_start_lock = threading.Lock()
 
 
 def _store() -> Store:
     return Store()
+
+
+def _kick_backfill() -> None:
+    """后台跑 7 天回填（摘要 → 归类 → 项目页）；进度写在 ui-state.json，界面轮询。"""
+
+    def run() -> None:
+        try:
+            ledger_backfill.run_backfill(store_obj=_store())
+        except Exception:  # run_backfill 自己记状态；这里只兜住后台线程
+            pass
+
+    threading.Thread(target=run, name="project-ledger-backfill", daemon=True).start()
 
 
 def _kick_recompute(store: Store, slugs) -> None:
@@ -174,3 +188,40 @@ def get_session_summary(session_id: str):
         return ledger_ui.session_summary(_store(), session_id)
     except StoreError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.get("/backfill")
+def get_backfill():
+    """7 天回填：预估、进度、是否弹「一键回填」横幅（只读，不调模型）。"""
+
+    try:
+        return ledger_ui.backfill_status(_store())
+    except StoreError as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@router.post("/backfill")
+def post_backfill():
+    """开始回填（后台线程；同一时间只允许一个）。"""
+
+    with _backfill_start_lock:
+        try:
+            info = ledger_ui.backfill_status(_store())
+        except StoreError as exc:
+            raise HTTPException(status_code=500, detail=str(exc))
+        if info.get("running"):
+            return {"started": False, "reason": "already running"}
+        if not (info.get("plan") or {}).get("needed"):
+            return {"started": False, "reason": "nothing to backfill"}
+        _kick_backfill()
+        return {"started": True}
+
+
+@router.post("/backfill/dismiss")
+def post_backfill_dismiss():
+    """用户点「不用了」：以后不再弹横幅。"""
+
+    try:
+        return ledger_ui.dismiss_backfill(_store())
+    except StoreError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
