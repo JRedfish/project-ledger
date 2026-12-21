@@ -249,5 +249,5 @@
   - `stage2-complete` → 阶段 2 隔离完成（触发、项目页自动刷新、cron 调度；`2db54b5`）
   - `stage3-complete` → 阶段 3 界面沙盒验收（项目树 / 项目页 / 镜像对话 / 全部交互；`67569c5`）
   - `mockup-v3` → mockup v3 确认（`4454fcd`）
-  - `v0.2` → 阶段 4 验收完成、主 profile 受控上线，发布版本 0.2.2（`<hash>`）
+  - `v0.2` → 阶段 4 验收完成、主 profile 受控上线，发布版本 0.2.2（`bfa9a99`）
 - 开发期实测只在隔离 profile / 测试 `HERMES_HOME` 做；主 profile 只在阶段 4 受控上线验收中碰一次。
